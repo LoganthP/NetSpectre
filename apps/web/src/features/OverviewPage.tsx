@@ -106,7 +106,7 @@ export function OverviewPage() {
         <div className="flex items-center gap-2.5">
           <span className="text-xs text-[var(--text-muted)] font-mono-tech hidden sm:inline">
             {hasNativeAgent
-              ? `Host & Cloud healthy · updated ${relativeTime(ov?.server_time)}`
+              ? `Observed runtime / host telemetry · updated ${relativeTime(ov?.server_time)}`
               : `Cloud monitor ${(ov as any)?.cloud_status || 'checking'} · ${cs.fresh_targets ?? 0}/${cs.enabled_targets ?? 0} fresh targets`}
           </span>
           <button

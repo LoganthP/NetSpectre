@@ -53,6 +53,23 @@ async def lifespan(_app: FastAPI):
             while not stop_event.is_set():
                 try:
                     res = await run_in_threadpool(_cycle_sync)
+                    # Enrichment is opt-in and bounded; retry old unresolved observations too.
+                    if settings.netspectre_enable_external_intel or settings.netspectre_geoip_mmdb_path:
+                        from sqlalchemy import select
+                        from app.models import DestinationIntel, CloudProbeResult
+                        from app.services.geoip import enrich_single_ip
+                        with SessionLocal() as db:
+                            ips = db.execute(select(DestinationIntel.ip).where(
+                                DestinationIntel.is_public.is_(True),
+                                DestinationIntel.ip.in_(select(CloudProbeResult.resolved_ip)),
+                                DestinationIntel.latitude.is_(None),
+                            ).order_by(DestinationIntel.last_seen_at.desc()).limit(2)).scalars().all()
+                        for ip in ips:
+                            with SessionLocal() as db:
+                                try:
+                                    await enrich_single_ip(db, ip)
+                                except Exception:
+                                    logger.warning("Destination enrichment failed", exc_info=True)
                     if res.get("targets_checked", 0) > 0:
                         logger.info("Cloud monitor cycle: checked=%d errors=%d %.1fms", res["targets_checked"], res["errors"], res["duration_ms"])
                         try:
@@ -70,9 +87,40 @@ async def lifespan(_app: FastAPI):
         scheduler_task = asyncio.create_task(_cloud_loop())
         logger.info("Embedded Cloud Monitor scheduler started (30s tick).")
 
+    runtime_task = None
+    if os.getenv("RENDER") == "true" and os.getenv("NETSPECTRE_RUNTIME_COLLECTOR", "true").lower() in ("true", "1", "yes"):
+        from app.services.render_runtime import sample_runtime
+
+        def _runtime_sync():
+            with SessionLocal() as db:
+                return sample_runtime(db)
+
+        async def _runtime_loop():
+            from app.services.hub import hub
+            while not stop_event.is_set():
+                try:
+                    summary = await run_in_threadpool(_runtime_sync)
+                    if summary is not None:
+                        await hub.emit("traffic.sampled", summary, provenance="live")
+                except Exception:
+                    logger.exception("Render runtime sample failed")
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    continue
+
+        runtime_task = asyncio.create_task(_runtime_loop())
+        logger.info("Built-in Render service telemetry collector started (5s tick).")
+
     logger.info("NetSpectre API ready.")
     yield
     stop_event.set()
+    if runtime_task:
+        runtime_task.cancel()
+        try:
+            await runtime_task
+        except asyncio.CancelledError:
+            pass
     if scheduler_task:
         scheduler_task.cancel()
         try:

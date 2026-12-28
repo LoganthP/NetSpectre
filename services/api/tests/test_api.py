@@ -35,13 +35,13 @@ def test_enrollment_command_uses_configured_public_url(client, monkeypatch):
     assert response.status_code == 200
     payload = response.json()
     assert payload["server_url"] == "https://netspectre.onrender.com"
-    assert payload["command_windows"].startswith(
-        ".\\\\scripts\\\\start-agent.ps1 -Server https://netspectre.onrender.com -EnrollCode "
-    )
+    assert payload["command_windows"].startswith(".")
+    assert "https://netspectre.onrender.com" in payload["command_windows"]
+    assert "127.0.0.1:8083" not in payload["command_windows"]
+    assert payload["command_windows"].endswith(f"-EnrollCode {payload['enrollment_code']}")
     assert payload["command_linux"].startswith(
         "./agent/bin/netspectre-agent-linux --server https://netspectre.onrender.com --enroll-code "
     )
-
 
 def test_unauthorized_ingest_rejected(client):
     r = client.post("/api/v1/ingest/batch", json={

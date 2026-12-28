@@ -34,6 +34,18 @@ logger = logging.getLogger("netspectre.cloud_monitor")
 
 _BOOT_TIME = time.monotonic()
 
+
+def to_utc_iso(value: datetime | None) -> str | None:
+    """Serialize database datetimes as explicit UTC so browsers never assume local time."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    else:
+        value = value.astimezone(timezone.utc)
+    return value.isoformat().replace("+00:00", "Z")
+
+
 _DEFAULT_TARGETS = [
     {
         "name": "Cloudflare Trace (HTTPS)",
@@ -495,7 +507,7 @@ def evaluate_cloud_health(db: Session, ws_clients: int = 0) -> dict[str, Any]:
         "status": global_status,
         "architecture": "render_cloud_native",
         "requires_windows_agent": False,
-        "checked_at": now.isoformat(),
+        "checked_at": to_utc_iso(now),
         "issues": issues,
         "summary_reason": "; ".join(issues) if issues else "All core cloud services healthy",
         "components": {
@@ -554,7 +566,7 @@ def get_cloud_overview(db: Session, ws_clients: int = 0) -> dict[str, Any]:
     # Time-ordered latency trend series
     trend = [
         {
-            "timestamp": p.checked_at.isoformat(),
+            "timestamp": to_utc_iso(p.checked_at),
             "latency_ms": p.latency_ms,
             "status": p.status,
             "target": target_map[p.target_id].name if p.target_id in target_map else p.target_id,
@@ -676,7 +688,7 @@ def get_cloud_overview(db: Session, ws_clients: int = 0) -> dict[str, Any]:
                 "stale_after_seconds": target_freshness[t.id]["stale_after_seconds"],
                 "last_latency_ms": t.last_latency_ms,
                 "last_error": t.last_error,
-                "last_checked_at": t.last_checked_at.isoformat() if t.last_checked_at else None,
+                "last_checked_at": to_utc_iso(t.last_checked_at),
             }
             for t in targets
         ],
@@ -691,7 +703,7 @@ def get_cloud_overview(db: Session, ws_clients: int = 0) -> dict[str, Any]:
                 "status_code": p.status_code,
                 "resolved_ip": p.resolved_ip,
                 "error": p.error,
-                "checked_at": p.checked_at.isoformat(),
+                "checked_at": to_utc_iso(p.checked_at),
             }
             for p in recent_probes[:50]
         ],

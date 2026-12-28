@@ -27,6 +27,39 @@ def test_health(client):
     assert r.json()["status"] == "ok"
 
 
+def test_enrollment_command_uses_configured_public_url(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "netspectre_public_url", "https://netspectre.onrender.com")
+    response = client.post("/api/v1/agents/enrollment-codes", json={"label": "Render test"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["server_url"] == "https://netspectre.onrender.com"
+    assert payload["command_windows"].startswith(".")
+    assert "https://netspectre.onrender.com" in payload["command_windows"]
+    assert "127.0.0.1:8083" not in payload["command_windows"]
+    assert payload["command_windows"].endswith(f'-ConfigPath "$env:APPDATA\\NetSpectre\\render-agent.json"')
+    assert f"-EnrollCode {payload['enrollment_code']}" in payload["command_windows"]
+    assert payload["command_windows_restart"].endswith(
+        '-ConfigPath "$env:APPDATA\\NetSpectre\\render-agent.json"'
+    )
+    assert "-EnrollCode" not in payload["command_windows_restart"]
+    assert payload["command_linux"].startswith(
+        "./agent/bin/netspectre-agent-linux --server https://netspectre.onrender.com --enroll-code "
+    )
+
+def test_cloud_monitor_timestamps_are_explicit_utc():
+    from datetime import datetime, timezone
+    from app.services.cloud_monitor import to_utc_iso
+
+    naive_sqlite_time = datetime(2026, 12, 28, 21, 20, 0)
+    aware_time = datetime(2026, 12, 28, 21, 20, 0, tzinfo=timezone.utc)
+    expected = "2026-12-28T21:20:00Z"
+    assert to_utc_iso(naive_sqlite_time) == expected
+    assert to_utc_iso(aware_time) == expected
+    assert to_utc_iso(None) is None
+
+
 def test_unauthorized_ingest_rejected(client):
     r = client.post("/api/v1/ingest/batch", json={
         "agent_id": "fake",

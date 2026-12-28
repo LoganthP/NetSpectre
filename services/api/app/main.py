@@ -56,11 +56,12 @@ async def lifespan(_app: FastAPI):
                     # Enrichment is opt-in and bounded; retry old unresolved observations too.
                     if settings.netspectre_enable_external_intel or settings.netspectre_geoip_mmdb_path:
                         from sqlalchemy import select
-                        from app.models import DestinationIntel
+                        from app.models import DestinationIntel, CloudProbeResult
                         from app.services.geoip import enrich_single_ip
                         with SessionLocal() as db:
                             ips = db.execute(select(DestinationIntel.ip).where(
                                 DestinationIntel.is_public.is_(True),
+                                DestinationIntel.ip.in_(select(CloudProbeResult.resolved_ip)),
                                 DestinationIntel.latitude.is_(None),
                             ).order_by(DestinationIntel.last_seen_at.desc()).limit(2)).scalars().all()
                         for ip in ips:

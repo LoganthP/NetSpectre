@@ -454,7 +454,7 @@ def get_topology(
         stmt = stmt.where(ConnectionRecord.protocol == protocol)
     conns = db.execute(stmt.order_by(desc(ConnectionRecord.last_seen_at)).limit(limit)).scalars().all()
 
-    dests = {d.ip: d for d in db.execute(select(DestinationIntel)).scalars().all()}
+    dests = {d.ip: d for d in db.execute(select(DestinationIntel).where(DestinationIntel.ip.in_({c.remote_ip for c in conns}))).scalars().all()}
     findings_by_entity: dict[str, str] = {}
     for f in db.execute(select(SecurityFinding).where(SecurityFinding.status == "open")).scalars().all():
         findings_by_entity[f.entity_id] = f.severity
@@ -548,13 +548,57 @@ def get_topology(
             if c.remote_port not in edges[edge_id]["ports"]:
                 edges[edge_id]["ports"].append(c.remote_port)
 
+    # Cloud probe relationships are measured observations, not live OS sockets.
+    # Keep them separate from socket counts and only show current enabled targets.
+    probe_count = 0
+    if __import__("os").getenv("RENDER") == "true" and not protocol and (not app_filter or "cloud monitor probes".find(app_filter.lower()) >= 0):
+        from app.models import CloudMonitorTarget, CloudProbeResult
+        from app.services.cloud_monitor import _evaluate_target_freshness, to_utc_iso
+        import ipaddress
+        targets = db.execute(select(CloudMonitorTarget).where(CloudMonitorTarget.enabled.is_(True))).scalars().all()
+        probe_app = "app:cloud-monitor"
+        now = utcnow()
+        for target in targets:
+            freshness = _evaluate_target_freshness(target, now)
+            if active_only and not freshness["is_fresh"]:
+                continue
+            p = db.execute(select(CloudProbeResult).where(
+                CloudProbeResult.target_id == target.id
+            ).order_by(desc(CloudProbeResult.checked_at), desc(CloudProbeResult.id)).limit(1)).scalars().first()
+            if not p or not p.resolved_ip:
+                continue
+            try:
+                ip = str(ipaddress.ip_address(p.resolved_ip))
+            except ValueError:
+                continue
+            if not ipaddress.ip_address(ip).is_global:
+                continue
+            if probe_app not in nodes:
+                nodes[probe_app] = {"id": probe_app, "type": "application", "label": "Cloud Monitor Probes",
+                                    "size": 12, "meta": {"source": "cloud_probe", "probe_observations": 0}}
+                eid = f"{host_id}->{probe_app}"
+                edges[eid] = {"id": eid, "source": host_id, "target": probe_app, "type": "owns", "weight": 1, "protocol": "host"}
+            dest_id = f"ip:{ip}"
+            if dest_id not in nodes:
+                di = db.get(DestinationIntel, ip)
+                nodes[dest_id] = {"id": dest_id, "type": "destination", "label": ip, "size": 9,
+                                  "classification": "public", "meta": {"ip": ip, "source": "cloud_probe",
+                                  "organization": di.organization if di else "", "connections": 0}}
+            nodes[probe_app]["meta"]["probe_observations"] += 1
+            eid = f"{probe_app}->{dest_id}:{target.id}"
+            edges[eid] = {"id": eid, "source": probe_app, "target": dest_id, "type": "probe",
+                          "protocol": target.target_type, "state": freshness["effective_status"], "weight": 1,
+                          "source_kind": "cloud_probe", "target_name": target.name,
+                          "latency_ms": p.latency_ms, "observed_at": to_utc_iso(p.checked_at)}
+            probe_count += 1
     return {
-        "provenance": "live" if agents and any(_agent_live_status(a) == "online" for a in agents) else ("historical" if conns else "unavailable"),
+        "probe_observations_represented": probe_count,
+        "provenance": "live" if agents and any(_agent_live_status(a) == "online" for a in agents) else ("historical" if conns or probe_count else "unavailable"),
         "nodes": list(nodes.values()),
         "edges": list(edges.values()),
         "total_connections_represented": len(conns),
         "bandwidth_weighted": False,
-        "bandwidth_note": "Edge weight reflects observed connection count, not per-connection bytes (requires elevated ETW/Npcap).",
+        "bandwidth_note": "Socket edges show connection counts; cloud probe edges show latest endpoint checks, not persistent sockets or bytes.",
     }
 
 
@@ -2281,6 +2325,12 @@ async def websocket_live(ws: WebSocket):
 
 
 # ─── Render-Native Cloud Infrastructure Monitor ──────────────────────────────
+
+@router.get("/cloud/runtime-diagnostics")
+def runtime_diagnostics_endpoint():
+    from app.services.runtime_diagnostics import diagnostics
+    return diagnostics()
+
 
 @router.get("/cloud/health")
 def cloud_health_endpoint(db: Session = Depends(get_db)):

@@ -80,6 +80,9 @@ function LiveSocketBridge() {
               qc.invalidateQueries({ queryKey: ['cloud-health'] });
               qc.invalidateQueries({ queryKey: ['cloud-overview'] });
               qc.invalidateQueries({ queryKey: ['atlas-paths-ov'] });
+              for (const key of ['topology-full', 'topology-3d']) {
+                qc.invalidateQueries({ queryKey: [key], refetchType: 'active' }, { cancelRefetch: false });
+              }
             }
           }
         } catch {

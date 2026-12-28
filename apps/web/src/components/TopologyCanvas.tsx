@@ -131,7 +131,7 @@ export function TopologyCanvas({
     data.edges.forEach((e) => {
       if (graph.hasNode(e.source) && graph.hasNode(e.target) && !graph.hasEdge(e.id)) {
         const edgeColor =
-          e.type === 'owns'
+          e.type === 'probe' ? 'rgba(229,171,80,0.7)' : e.type === 'owns'
             ? isLight ? 'rgba(8,130,150,0.22)' : 'rgba(56,220,242,0.2)'
             : e.protocol?.startsWith('udp')
               ? 'rgba(247,190,99,0.3)'

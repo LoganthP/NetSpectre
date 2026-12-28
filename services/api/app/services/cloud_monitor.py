@@ -146,9 +146,7 @@ def _probe_dns(endpoint: str, timeout_s: int) -> dict[str, Any]:
     if _is_blocked_host(host):
         return {"status": "down", "latency_ms": 0.0, "status_code": 0, "resolved_ip": "", "error": "Blocked internal host"}
     t0 = time.perf_counter()
-    old_to = socket.getdefaulttimeout()
     try:
-        socket.setdefaulttimeout(min(max(timeout_s, 2), 10))
         infos = socket.getaddrinfo(host, None)
         ips = sorted({i[4][0] for i in infos if i[4]})
         ms = round((time.perf_counter() - t0) * 1000, 1)
@@ -162,8 +160,6 @@ def _probe_dns(endpoint: str, timeout_s: int) -> dict[str, Any]:
     except Exception as exc:
         ms = round((time.perf_counter() - t0) * 1000, 1)
         return {"status": "down", "latency_ms": ms, "status_code": 0, "resolved_ip": "", "error": str(exc)[:180]}
-    finally:
-        socket.setdefaulttimeout(old_to)
 
 
 def _probe_tcp(endpoint: str, timeout_s: int) -> dict[str, Any]:
@@ -288,6 +284,8 @@ def run_cloud_monitor_cycle(
     # Execute due probes concurrently with bounded workers (max 6) so slow targets never stall the cycle!
     if due:
         specs = [(tg.id, tg.name, tg.target_type, tg.endpoint, tg.timeout_seconds, tg.expected_status or 200) for tg in due]
+        # Release the pooled connection before waiting on external network I/O.
+        db.rollback()
         probe_results: dict[str, dict[str, Any]] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(specs))) as pool:
             futs = {
@@ -302,6 +300,10 @@ def run_cloud_monitor_cycle(
                     probe_results[tid] = {"status": "down", "latency_ms": 0.0, "status_code": 0, "resolved_ip": "", "error": str(exc)[:180]}
 
         ts_now = utcnow()
+        # Reload targets after I/O, honoring changes made during the probe.
+        due = db.execute(select(CloudMonitorTarget).where(CloudMonitorTarget.id.in_(probe_results.keys()), CloudMonitorTarget.enabled.is_(True))).scalars().all()
+        spec_by_id = {sp[0]: sp for sp in specs}
+        due = [tg for tg in due if (tg.target_type, tg.endpoint, tg.timeout_seconds, tg.expected_status or 200) == spec_by_id[tg.id][2:]]
         for tg in due:
             res = probe_results.get(tg.id)
             if not res:

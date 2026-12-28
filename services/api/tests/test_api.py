@@ -182,3 +182,33 @@ def test_runtime_sampling_interval_and_loopback_analytics(client):
     series = response.json()["series"]
     assert all(row["timestamp"].endswith("+00:00") for row in series)
     assert [row["timestamp"] for row in series] == sorted(row["timestamp"] for row in series)
+
+
+def test_render_topology_keeps_probe_observations_separate(client, monkeypatch):
+    from app.core.database import SessionLocal
+    from app.core.security import utcnow
+    from app.models import CloudMonitorTarget, CloudProbeResult
+    with SessionLocal() as db:
+        now = utcnow()
+        target = CloudMonitorTarget(name="Fixture probe", endpoint="https://example.com",
+                                    target_type="http", enabled=True, last_status="up", last_checked_at=now)
+        db.add(target)
+        db.flush()
+        db.add(CloudProbeResult(target_id=target.id, status="up", resolved_ip="1.1.1.1",
+                                latency_ms=30, checked_at=now))
+        db.commit()
+    before = client.get("/api/v1/topology").json()
+    monkeypatch.setenv("RENDER", "true")
+    after = client.get("/api/v1/topology").json()
+    assert after["total_connections_represented"] == before["total_connections_represented"]
+    assert any(e["type"] == "probe" and e["target_name"] == "Fixture probe" for e in after["edges"])
+    assert after["probe_observations_represented"] >= 1
+
+
+def test_runtime_diagnostics_records_measured_samples(client):
+    from app.services.runtime_diagnostics import record_sample
+    record_sample({"sequence": 123}, 12.5)
+    payload = client.get("/api/v1/cloud/runtime-diagnostics").json()
+    assert payload["last_sequence"] == 123
+    assert payload["collection_and_ingestion_p95_ms"] >= 0
+    assert payload["sample_age_seconds"] >= 0

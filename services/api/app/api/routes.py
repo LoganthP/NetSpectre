@@ -2326,6 +2326,12 @@ async def websocket_live(ws: WebSocket):
 
 # ─── Render-Native Cloud Infrastructure Monitor ──────────────────────────────
 
+@router.get("/cloud/runtime-diagnostics")
+def runtime_diagnostics_endpoint():
+    from app.services.runtime_diagnostics import diagnostics
+    return diagnostics()
+
+
 @router.get("/cloud/health")
 def cloud_health_endpoint(db: Session = Depends(get_db)):
     from app.services.cloud_monitor import evaluate_cloud_health

@@ -40,6 +40,10 @@ def test_enrollment_command_uses_configured_public_url(client, monkeypatch):
     assert "127.0.0.1:8083" not in payload["command_windows"]
     assert payload["command_windows"].endswith(f'-ConfigPath "$env:APPDATA\\NetSpectre\\render-agent.json"')
     assert f"-EnrollCode {payload['enrollment_code']}" in payload["command_windows"]
+    assert payload["command_windows_restart"].endswith(
+        '-ConfigPath "$env:APPDATA\\NetSpectre\\render-agent.json"'
+    )
+    assert "-EnrollCode" not in payload["command_windows_restart"]
     assert payload["command_linux"].startswith(
         "./agent/bin/netspectre-agent-linux --server https://netspectre.onrender.com --enroll-code "
     )

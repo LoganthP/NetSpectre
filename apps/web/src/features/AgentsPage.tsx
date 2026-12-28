@@ -1,139 +1,361 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Copy, Pause, Play, Plus, Shield, Square, Trash2 } from 'lucide-react';
+import {
+  Activity,
+  CheckCircle2,
+  Cloud,
+  Database,
+  Globe,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Server,
+  Sparkles,
+  Trash2,
+  Wifi,
+  X,
+} from 'lucide-react';
 import { api, relativeTime } from '../services/api';
 import { Panel, ProvenanceBadge } from '../components/ui';
+import { BarDistributionChart } from '../components/Charts';
+
+function statusBadgeColor(status: string): string {
+  if (status === 'online' || status === 'up' || status === 'available' || status === 'configured') {
+    return 'text-[var(--accent-green)] bg-[var(--accent-green)]/12 border-[var(--accent-green)]/35';
+  }
+  if (status === 'degraded' || status === 'delayed') {
+    return 'text-[var(--accent-amber)] bg-[var(--accent-amber)]/12 border-[var(--accent-amber)]/35';
+  }
+  if (status === 'unavailable' || status === 'unstarted') {
+    return 'text-[var(--text-muted)] bg-[var(--bg-surface)] border-[var(--border-subtle)]';
+  }
+  return 'text-[var(--accent-coral)] bg-[var(--accent-coral)]/12 border-[var(--accent-coral)]/35';
+}
+
+function serviceIcon(key: string) {
+  if (key === 'db') return Database;
+  if (key === 'worker') return Activity;
+  if (key === 'ws') return Wifi;
+  if (key === 'ai') return Sparkles;
+  return Cloud;
+}
 
 export function AgentsPage() {
-  const { data, refetch } = useQuery({ queryKey: ['agents'], queryFn: api.agents, refetchInterval: 4000 });
-  const [label, setLabel] = useState('Windows Host');
-  const [codeData, setCodeData] = useState<any>(null);
-  const [copied, setCopied] = useState('');
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['cloud-overview'],
+    queryFn: api.cloudOverview,
+    refetchInterval: 8000,
+    placeholderData: (prev) => prev,
+  });
 
-  const generate = async () => {
-    const res = await api.createEnrollmentCode(label);
-    setCodeData(res);
+  const [notice, setNotice] = useState('');
+  const [probingAll, setProbingAll] = useState(false);
+  const [probingId, setProbingId] = useState('');
+  const [showAdd, setShowAdd] = useState(false);
+  const [form, setForm] = useState({
+    name: '',
+    target_type: 'http',
+    endpoint: '',
+    region_label: 'Global',
+    interval_seconds: 60,
+    description: '',
+  });
+
+  const summary = data?.summary || {};
+  const services: any[] = data?.services || [];
+  const targets: any[] = data?.targets || [];
+  const probes: any[] = data?.recent_probes || [];
+  const trend: any[] = data?.latency_trend || [];
+  const capabilities: any[] = data?.capabilities || [];
+
+  const runAll = async () => {
+    setProbingAll(true);
+    setNotice('');
+    try {
+      const res = await api.probeAllCloudTargets();
+      setNotice(`Executed ${res.targets_checked} authorized cloud probe(s) in ${res.duration_ms} ms (${res.errors} failed).`);
+      refetch();
+    } catch (err: any) {
+      setNotice(`Probe error: ${err.message}`);
+    } finally {
+      setProbingAll(false);
+    }
   };
 
-  const copy = (txt: string, key: string) => {
-    navigator.clipboard.writeText(txt);
-    setCopied(key);
-    setTimeout(() => setCopied(''), 1800);
+  const runOne = async (t: any) => {
+    setProbingId(t.id);
+    setNotice('');
+    try {
+      const res = await api.probeCloudTarget(t.id);
+      setNotice(`${t.name}: ${res.status.toUpperCase()} (${res.latency_ms} ms)${res.resolved_ip ? ` · ${res.resolved_ip}` : ''}${res.error ? ` · ${res.error}` : ''}`);
+      refetch();
+    } catch (err: any) {
+      setNotice(`Probe error: ${err.message}`);
+    } finally {
+      setProbingId('');
+    }
   };
 
-  const control = async (id: string, desired_state: string) => {
-    await api.controlAgent(id, { desired_state });
+  const toggleEnabled = async (t: any) => {
+    await api.updateCloudTarget(t.id, { enabled: !t.enabled });
     refetch();
   };
 
-  const remove = async (id: string) => {
-    await api.deleteAgent(id);
+  const removeTarget = async (t: any) => {
+    await api.deleteCloudTarget(t.id);
+    setNotice(`Removed monitoring target "${t.name}".`);
     refetch();
   };
 
-  const agents = data?.agents || [];
+  const createTarget = async () => {
+    if (!form.name.trim() || !form.endpoint.trim()) return;
+    try {
+      await api.createCloudTarget(form);
+      setForm({ name: '', target_type: 'http', endpoint: '', region_label: 'Global', interval_seconds: 60, description: '' });
+      setShowAdd(false);
+      setNotice(`Added authorized ${form.target_type.toUpperCase()} target "${form.name}".`);
+      refetch();
+    } catch (err: any) {
+      setNotice(`Could not add target: ${err.message}`);
+    }
+  };
 
   return (
-    <div className="p-4 lg:p-5 space-y-4">
+    <div className="p-4 lg:p-5 space-y-4 max-w-[1680px] mx-auto">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold">Native Host Agents & Pairing</h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Run the lightweight Go agent directly on your authorized host OS to collect real processes, sockets, and interface counters without privileged Docker containers.
+          <div className="flex items-center gap-2.5">
+            <h1 className="font-display text-xl font-semibold">Cloud Infrastructure Monitor</h1>
+            <ProvenanceBadge type="live" />
+            <span className="font-mono-tech text-[10px] px-2 py-0.5 rounded-full bg-[var(--accent-cyan)]/14 text-[var(--accent-cyan)] border border-[var(--accent-cyan)]/35">
+              RENDER-NATIVE · NO WINDOWS AGENT REQUIRED
+            </span>
+          </div>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            Real-time health of NetSpectre cloud services and authorized outbound HTTP/HTTPS, DNS, and TCP probes. Zero host agent installation required.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <input value={label} onChange={(e) => setLabel(e.target.value)} className="px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs w-40 outline-none" />
-          <button onClick={generate} className="px-3.5 py-1.5 rounded-lg bg-[var(--accent-cyan)] text-[#080D14] font-semibold text-xs flex items-center gap-1.5">
-            <Plus className="h-3.5 w-3.5" /> Generate Pairing Code
+          <button
+            onClick={runAll}
+            disabled={probingAll}
+            className="px-3 py-1.5 rounded-lg border border-[var(--accent-cyan)]/45 bg-[var(--accent-cyan)]/12 text-[var(--accent-cyan)] text-xs font-medium flex items-center gap-1.5 hover:bg-[var(--accent-cyan)]/20 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${probingAll ? 'animate-spin' : ''}`} />
+            {probingAll ? 'Probing…' : 'Run All Probes'}
+          </button>
+          <button
+            onClick={() => setShowAdd(true)}
+            className="px-3.5 py-1.5 rounded-lg bg-[var(--accent-cyan)] text-[#060A10] font-semibold text-xs flex items-center gap-1.5 hover:brightness-110"
+          >
+            <Plus className="h-3.5 w-3.5" /> Add Target
           </button>
         </div>
       </div>
 
-      {codeData && (
-        <Panel innerClassName="p-5 space-y-3 border border-[var(--accent-cyan)]/40">
-          <div className="flex items-center justify-between">
-            <div className="font-display text-sm font-semibold text-[var(--accent-cyan)]">One-Time Agent Enrollment Code Generated</div>
-            <span className="font-mono-tech text-[10px] text-[var(--text-muted)]">Expires {new Date(codeData.expires_at).toLocaleString()}</span>
-          </div>
-          <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)]">
-            <code className="font-mono-tech text-xs text-[var(--accent-green)] flex-1">{codeData.command_windows}</code>
-            <button onClick={() => copy(codeData.command_windows, 'win')} className="px-2.5 py-1 rounded bg-[var(--bg-surface)] text-[10px] font-mono-tech flex items-center gap-1">
-              {copied === 'win' ? <Check className="h-3 w-3 text-[var(--accent-green)]" /> : <Copy className="h-3 w-3" />} Windows
-            </button>
-          </div>
-          <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[var(--bg-base)] border border-[var(--border-subtle)]">
-            <code className="font-mono-tech text-xs text-[var(--text-secondary)] flex-1">{codeData.command_linux}</code>
-            <button onClick={() => copy(codeData.command_linux, 'lin')} className="px-2.5 py-1 rounded bg-[var(--bg-surface)] text-[10px] font-mono-tech flex items-center gap-1">
-              {copied === 'lin' ? <Check className="h-3 w-3 text-[var(--accent-green)]" /> : <Copy className="h-3 w-3" />} Linux
-            </button>
-          </div>
-        </Panel>
+      {notice && (
+        <div className="px-4 py-2 rounded-xl border border-[var(--accent-cyan)]/35 bg-[var(--accent-cyan)]/10 text-xs text-[var(--accent-cyan)] flex items-center justify-between">
+          <span>{notice}</span>
+          <button onClick={() => setNotice('')}><X className="h-3.5 w-3.5" /></button>
+        </div>
       )}
 
-      {agents.length === 0 ? (
-        <Panel innerClassName="p-8 text-center">
-          <Shield className="h-8 w-8 mx-auto text-[var(--accent-cyan)] mb-3" />
-          <h3 className="font-display text-base font-semibold">No Enrolled Agents Yet</h3>
-          <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-md mx-auto">
-            Click <strong>Generate Pairing Code</strong> above, then run <code className="font-mono-tech text-[var(--accent-cyan)]">.\scripts\start-agent.ps1 -EnrollCode &lt;CODE&gt;</code> on your Windows host.
-          </p>
-        </Panel>
-      ) : (
-        <div className="space-y-4">
-          {agents.map((a) => (
-            <Panel key={a.id} innerClassName="p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <h2 className="font-display text-base font-bold">{a.name}</h2>
-                    <ProvenanceBadge type={a.status === 'online' ? 'live' : a.status} />
-                  </div>
-                  <div className="font-mono-tech text-[11px] text-[var(--text-muted)] mt-0.5">
-                    {a.hostname} · {a.os_version} ({a.platform}/{a.arch}) · v{a.agent_version} · seq #{a.last_sequence} · heartbeat {relativeTime(a.last_heartbeat_at)}
+      {/* Live Cloud Services Status Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3">
+        {services.map((s) => {
+          const Icon = serviceIcon(s.key);
+          return (
+            <Panel key={s.key} innerClassName="p-3.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Icon className="h-4 w-4 text-[var(--accent-cyan)] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-display text-xs font-semibold truncate">{s.name}</div>
+                    <div className="text-[9.5px] font-mono-tech text-[var(--text-muted)] truncate">{s.kind}</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  {a.desired_state === 'paused' ? (
-                    <button onClick={() => control(a.id, 'active')} className="px-3 py-1.5 rounded-lg bg-[var(--accent-green)]/15 border border-[var(--accent-green)]/40 text-[var(--accent-green)] text-xs flex items-center gap-1">
-                      <Play className="h-3.5 w-3.5" /> Resume
-                    </button>
-                  ) : (
-                    <button onClick={() => control(a.id, 'paused')} className="px-3 py-1.5 rounded-lg bg-[var(--accent-amber)]/15 border border-[var(--accent-amber)]/40 text-[var(--accent-amber)] text-xs flex items-center gap-1">
-                      <Pause className="h-3.5 w-3.5" /> Pause
-                    </button>
-                  )}
-                  <button onClick={() => control(a.id, 'stop')} className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs flex items-center gap-1">
-                    <Square className="h-3.5 w-3.5" /> Stop
+                <span className={`font-mono-tech text-[9.5px] uppercase px-2 py-0.5 rounded-full border shrink-0 ${statusBadgeColor(s.status)}`}>
+                  {s.status}
+                </span>
+              </div>
+              <div className="text-[10.5px] text-[var(--text-secondary)]">{s.detail}</div>
+              {typeof s.latency_ms === 'number' && (
+                <div className="font-mono-tech text-[10px] text-[var(--accent-cyan)]">Latency: {s.latency_ms} ms</div>
+              )}
+            </Panel>
+          );
+        })}
+      </div>
+
+      {/* Summary KPI Strip */}
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] grid grid-cols-2 md:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)] font-mono-tech">
+        {[
+          { label: 'Authorized Targets', value: summary.total_targets ?? 0 },
+          { label: 'Online', value: summary.online_targets ?? 0 },
+          { label: 'Degraded / Down', value: (summary.degraded_targets ?? 0) + (summary.down_targets ?? 0) },
+          { label: 'Avg Probe Latency', value: `${summary.avg_latency_ms ?? 0} ms` },
+          { label: 'Success Rate', value: `${summary.success_rate_pct ?? 0}%` },
+          { label: 'Worker Mode', value: summary.worker_mode === 'render_worker' ? 'RENDER' : 'EMBEDDED' },
+        ].map((k) => (
+          <div key={k.label} className="px-4 py-3">
+            <div className="text-[9.5px] uppercase text-[var(--text-muted)]">{k.label}</div>
+            <div className="text-base font-semibold text-[var(--text-primary)] mt-0.5">{isLoading && !data ? '…' : k.value}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Targets + Latency Trend */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <Panel className="lg:col-span-7" innerClassName="overflow-hidden">
+          <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+            <div className="font-display text-sm font-semibold flex items-center gap-2">
+              <Globe className="h-4 w-4 text-[var(--accent-cyan)]" /> Authorized Monitoring Targets ({targets.length})
+            </div>
+            <span className="font-mono-tech text-[10px] text-[var(--text-muted)]">HTTP · DNS · TCP</span>
+          </div>
+          <div className="divide-y divide-[var(--border-subtle)]/50 max-h-[340px] overflow-y-auto">
+            {targets.map((t) => (
+              <div key={t.id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold text-[var(--text-primary)]">{t.name}</span>
+                    <span className="font-mono-tech text-[9.5px] uppercase px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--accent-cyan)]">{t.target_type}</span>
+                    <span className={`font-mono-tech text-[9.5px] uppercase px-1.5 py-0.5 rounded border ${statusBadgeColor(t.last_status)}`}>{t.last_status}</span>
+                  </div>
+                  <div className="font-mono-tech text-[10px] text-[var(--text-muted)] truncate mt-0.5">
+                    {t.endpoint} · {t.region_label} · every {t.interval_seconds}s · {t.last_latency_ms ? `${t.last_latency_ms} ms` : 'pending'} · {relativeTime(t.last_checked_at)}
+                    {t.last_error && <span className="text-[var(--accent-coral)] ml-1">({t.last_error})</span>}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => runOne(t)}
+                    disabled={probingId === t.id}
+                    title="Probe now"
+                    className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[10.5px] hover:border-[var(--accent-cyan)]/45 flex items-center gap-1 disabled:opacity-40"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${probingId === t.id ? 'animate-spin' : ''}`} /> Probe
                   </button>
-                  <button onClick={() => remove(a.id)} className="p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--accent-coral)]">
-                    <Trash2 className="h-4 w-4" />
+                  <button
+                    onClick={() => toggleEnabled(t)}
+                    title={t.enabled ? 'Pause target' : 'Resume target'}
+                    className="p-1.5 rounded border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent-amber)]"
+                  >
+                    {t.enabled ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  </button>
+                  <button
+                    onClick={() => removeTarget(t)}
+                    title="Delete target"
+                    className="p-1.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--accent-coral)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
+            ))}
+          </div>
+        </Panel>
 
-              {a.capabilities && Object.keys(a.capabilities).length > 0 && (
-                <div>
-                  <div className="font-mono-tech text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-2">
-                    Verified Runtime Capability Matrix (Elevated: {a.capabilities.is_elevated ? 'Yes' : 'No'})
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-                    {Object.values(a.capabilities)
-                      .filter((v: any) => v && typeof v === 'object' && v.label)
-                      .map((cap: any) => (
-                        <div key={cap.key} className="p-2.5 rounded-lg bg-[var(--bg-base)]/60 border border-[var(--border-subtle)] flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-xs font-medium text-[var(--text-primary)]">{cap.label}</div>
-                            <div className="text-[10px] text-[var(--text-muted)] mt-0.5">{cap.source}</div>
-                          </div>
-                          <ProvenanceBadge type={cap.status === 'available' ? 'live' : cap.status} />
-                        </div>
-                      ))}
-                  </div>
+        <Panel className="lg:col-span-5" innerClassName="p-4 space-y-2">
+          <div className="font-display text-sm font-semibold">Measured Probe Latency Trend (ms)</div>
+          {trend.length > 0 ? (
+            <BarDistributionChart
+              items={trend.slice(-12).map((p) => ({ name: p.timestamp.slice(11, 19), value: Math.round(p.latency_ms) }))}
+              height={265}
+              color="#39D8ED"
+            />
+          ) : (
+            <div className="h-[265px] flex items-center justify-center text-xs text-[var(--text-muted)]">
+              Click <strong>Run All Probes</strong> or wait for the scheduled cycle to record real latency measurements.
+            </div>
+          )}
+        </Panel>
+      </div>
+
+      {/* Recent Probe Observations */}
+      <Panel innerClassName="overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] font-display text-sm font-semibold">
+          Recent Probe Observations ({probes.length})
+        </div>
+        <div className="max-h-[240px] overflow-auto">
+          <table className="w-full text-[11px] font-mono-tech">
+            <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[var(--text-muted)] text-[10px] uppercase">
+              <tr>
+                <th className="text-left px-3 py-2">Time</th>
+                <th className="text-left px-3 py-2">Target</th>
+                <th className="text-left px-3 py-2">Type</th>
+                <th className="text-left px-3 py-2">Status</th>
+                <th className="text-right px-3 py-2">Latency</th>
+                <th className="text-left px-3 py-2">Resolved / HTTP</th>
+                <th className="text-left px-3 py-2">Error</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]/40">
+              {probes.map((p) => (
+                <tr key={p.id}>
+                  <td className="px-3 py-1.5 text-[var(--text-muted)]">{p.checked_at.slice(11, 19)}</td>
+                  <td className="px-3 py-1.5 font-sans text-[var(--text-primary)]">{p.target_name}</td>
+                  <td className="px-3 py-1.5 uppercase text-[var(--accent-cyan)]">{p.target_type}</td>
+                  <td className="px-3 py-1.5 uppercase">{p.status}</td>
+                  <td className="px-3 py-1.5 text-right">{p.latency_ms} ms</td>
+                  <td className="px-3 py-1.5 text-[var(--text-secondary)]">{p.status_code ? `HTTP ${p.status_code}` : ''}{p.resolved_ip ? ` ${p.resolved_ip}` : ''}</td>
+                  <td className="px-3 py-1.5 text-[var(--accent-coral)] truncate max-w-[200px]">{p.error || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      {/* Honest Cloud-Native Capability Matrix */}
+      <Panel innerClassName="p-4 space-y-3">
+        <div className="font-display text-sm font-semibold flex items-center gap-2">
+          <Server className="h-4 w-4 text-[var(--accent-cyan)]" /> Render Cloud Capability Matrix (Transparent Scope)
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+          {capabilities.map((cap) => (
+            <div key={cap.label} className="p-2.5 rounded-lg bg-[var(--bg-base)]/60 border border-[var(--border-subtle)] flex items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5">
+                  {cap.status === 'available' && <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent-green)] shrink-0" />}
+                  {cap.label}
                 </div>
-              )}
-            </Panel>
+                <div className="text-[10px] text-[var(--text-muted)] mt-0.5">{cap.source}</div>
+              </div>
+              <span className={`font-mono-tech text-[9.5px] uppercase px-2 py-0.5 rounded-full border shrink-0 ${statusBadgeColor(cap.status)}`}>
+                {cap.status}
+              </span>
+            </div>
           ))}
+        </div>
+      </Panel>
+
+      {/* Add Target Modal */}
+      {showAdd && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-bright)] bg-[var(--bg-elevated)] p-5 space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+              <div className="font-display text-sm font-semibold">Add Authorized Monitoring Target</div>
+              <button onClick={() => setShowAdd(false)}><X className="h-4 w-4 text-[var(--text-muted)]" /></button>
+            </div>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Target name (e.g. Production API)" className="w-full px-3 py-1.5 rounded bg-[var(--bg-base)] border border-[var(--border-subtle)]" />
+            <div className="grid grid-cols-2 gap-2">
+              <select value={form.target_type} onChange={(e) => setForm({ ...form, target_type: e.target.value })} className="px-3 py-1.5 rounded bg-[var(--bg-base)] border border-[var(--border-subtle)]">
+                <option value="http">HTTP / HTTPS</option>
+                <option value="dns">DNS Resolution</option>
+                <option value="tcp">TCP Port Handshake</option>
+              </select>
+              <input value={form.region_label} onChange={(e) => setForm({ ...form, region_label: e.target.value })} placeholder="Region label" className="px-3 py-1.5 rounded bg-[var(--bg-base)] border border-[var(--border-subtle)]" />
+            </div>
+            <input value={form.endpoint} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} placeholder={form.target_type === 'tcp' ? 'host:port (e.g. 1.1.1.1:53)' : form.target_type === 'dns' ? 'domain (e.g. example.com)' : 'https://example.com/health'} className="w-full px-3 py-1.5 rounded bg-[var(--bg-base)] border border-[var(--border-subtle)] font-mono-tech" />
+            <input type="number" min={15} value={form.interval_seconds} onChange={(e) => setForm({ ...form, interval_seconds: Number(e.target.value) || 60 })} placeholder="Interval (seconds)" className="w-full px-3 py-1.5 rounded bg-[var(--bg-base)] border border-[var(--border-subtle)]" />
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => setShowAdd(false)} className="px-3 py-1.5 rounded border border-[var(--border-subtle)]">Cancel</button>
+              <button onClick={createTarget} className="px-4 py-1.5 rounded bg-[var(--accent-cyan)] text-[#060A10] font-semibold">Add Target</button>
+            </div>
+          </div>
         </div>
       )}
     </div>

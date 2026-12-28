@@ -387,3 +387,47 @@ class AuditLog(Base):
     actor: Mapped[str] = mapped_column(String(128), default="local-user")
     detail_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CloudMonitorTarget(Base):
+    __tablename__ = "cloud_monitor_targets"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uid)
+    name: Mapped[str] = mapped_column(String(160))
+    target_type: Mapped[str] = mapped_column(String(16), default="http")  # http | dns | tcp
+    endpoint: Mapped[str] = mapped_column(String(512))
+    expected_status: Mapped[int] = mapped_column(Integer, default=200)
+    interval_seconds: Mapped[int] = mapped_column(Integer, default=60)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, default=5)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    region_label: Mapped[str] = mapped_column(String(128), default="Global")
+    description: Mapped[str] = mapped_column(Text, default="")
+    last_status: Mapped[str] = mapped_column(String(24), default="unknown")  # up | degraded | down | unknown
+    last_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CloudProbeResult(Base):
+    __tablename__ = "cloud_probe_results"
+    id: Mapped[int] = mapped_column(AutoBigInt, primary_key=True, autoincrement=True)
+    target_id: Mapped[str] = mapped_column(String(36), ForeignKey("cloud_monitor_targets.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(24), default="up")
+    latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    status_code: Mapped[int] = mapped_column(Integer, default=0)
+    resolved_ip: Mapped[str] = mapped_column(String(64), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class CloudWorkerHeartbeat(Base):
+    __tablename__ = "cloud_worker_heartbeats"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uid)
+    worker_name: Mapped[str] = mapped_column(String(128), unique=True)
+    mode: Mapped[str] = mapped_column(String(32), default="embedded_scheduler")  # render_worker | embedded_scheduler
+    status: Mapped[str] = mapped_column(String(24), default="healthy")
+    jobs_executed: Mapped[int] = mapped_column(Integer, default=0)
+    last_job_duration_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    last_heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    meta_json: Mapped[dict] = mapped_column(JSON, default=dict)

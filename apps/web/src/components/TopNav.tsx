@@ -46,7 +46,7 @@ const MORE_GROUPS = [
   {
     heading: 'Administration',
     items: [
-      { to: '/agents', label: 'Agents' },
+      { to: '/agents', label: 'Cloud Monitor' },
       { to: '/policies', label: 'Monitoring Policies' },
       { to: '/interfaces', label: 'Interface Monitor' },
       { to: '/imports', label: 'Capture Import' },
@@ -186,7 +186,7 @@ export function TopNav() {
       <div className="flex items-center gap-1.5 shrink-0">
         <NavLink
           to="/agents"
-          title={`Host monitoring agent: ${status}`}
+          title="Cloud Infrastructure Monitor"
           className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cyan)]"
         >
           <span

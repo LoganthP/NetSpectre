@@ -2206,3 +2206,150 @@ async def websocket_live(ws: WebSocket):
         await hub.disconnect(ws)
     except Exception:
         await hub.disconnect(ws)
+
+
+# ─── Render-Native Cloud Infrastructure Monitor ──────────────────────────────
+
+@router.get("/cloud/overview")
+def cloud_overview(db: Session = Depends(get_db)):
+    from app.services.cloud_monitor import get_cloud_overview
+    return get_cloud_overview(db, ws_clients=len(hub._clients))
+
+
+@router.get("/cloud/targets")
+def list_cloud_targets(db: Session = Depends(get_db)):
+    from app.models import CloudMonitorTarget
+    from app.services.cloud_monitor import ensure_default_targets
+    ensure_default_targets(db)
+    rows = db.execute(select(CloudMonitorTarget).order_by(CloudMonitorTarget.name)).scalars().all()
+    return {
+        "targets": [
+            {
+                "id": t.id,
+                "name": t.name,
+                "target_type": t.target_type,
+                "endpoint": t.endpoint,
+                "expected_status": t.expected_status,
+                "interval_seconds": t.interval_seconds,
+                "timeout_seconds": t.timeout_seconds,
+                "enabled": t.enabled,
+                "region_label": t.region_label,
+                "description": t.description,
+                "last_status": t.last_status,
+                "last_latency_ms": t.last_latency_ms,
+                "last_error": t.last_error,
+                "last_checked_at": t.last_checked_at.isoformat() if t.last_checked_at else None,
+            }
+            for t in rows
+        ]
+    }
+
+
+@router.post("/cloud/targets")
+def create_cloud_target(payload: dict[str, Any], db: Session = Depends(get_db)):
+    from app.models import CloudMonitorTarget
+    name = str(payload.get("name") or "").strip()
+    endpoint = str(payload.get("endpoint") or "").strip()
+    target_type = str(payload.get("target_type") or "http").strip().lower()
+    if not name or not endpoint:
+        raise HTTPException(status_code=400, detail="Target name and endpoint are required")
+    if target_type not in ("http", "dns", "tcp"):
+        raise HTTPException(status_code=400, detail="target_type must be http, dns, or tcp")
+    row = CloudMonitorTarget(
+        name=name[:160],
+        target_type=target_type,
+        endpoint=endpoint[:512],
+        expected_status=int(payload.get("expected_status") or 200),
+        interval_seconds=max(int(payload.get("interval_seconds") or 60), 15),
+        timeout_seconds=min(max(int(payload.get("timeout_seconds") or 5), 2), 10),
+        enabled=bool(payload.get("enabled", True)),
+        region_label=str(payload.get("region_label") or "Global")[:128],
+        description=str(payload.get("description") or ""),
+        last_status="unknown",
+    )
+    db.add(row)
+    _audit(db, "cloud_target.created", {"name": row.name, "type": row.target_type, "endpoint": row.endpoint})
+    db.commit()
+    db.refresh(row)
+    return {"ok": True, "id": row.id}
+
+
+@router.patch("/cloud/targets/{target_id}")
+def update_cloud_target(target_id: str, payload: dict[str, Any], db: Session = Depends(get_db)):
+    from app.models import CloudMonitorTarget
+    row = db.execute(select(CloudMonitorTarget).where(CloudMonitorTarget.id == target_id)).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Monitoring target not found")
+    for k in ("name", "endpoint", "region_label", "description"):
+        if k in payload and payload[k] is not None:
+            setattr(row, k, str(payload[k]).strip())
+    if "enabled" in payload:
+        row.enabled = bool(payload["enabled"])
+    if "interval_seconds" in payload:
+        row.interval_seconds = max(int(payload["interval_seconds"]), 15)
+    if "timeout_seconds" in payload:
+        row.timeout_seconds = min(max(int(payload["timeout_seconds"]), 2), 10)
+    db.commit()
+    return {"ok": True, "id": row.id}
+
+
+@router.delete("/cloud/targets/{target_id}")
+def delete_cloud_target(target_id: str, db: Session = Depends(get_db)):
+    from app.models import CloudMonitorTarget
+    row = db.execute(select(CloudMonitorTarget).where(CloudMonitorTarget.id == target_id)).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Monitoring target not found")
+    db.delete(row)
+    _audit(db, "cloud_target.deleted", {"id": target_id, "name": row.name})
+    db.commit()
+    return {"ok": True, "deleted_id": target_id}
+
+
+@router.post("/cloud/targets/{target_id}/probe")
+def probe_cloud_target(target_id: str, db: Session = Depends(get_db)):
+    from app.models import CloudMonitorTarget
+    from app.services.cloud_monitor import run_single_probe
+    row = db.execute(select(CloudMonitorTarget).where(CloudMonitorTarget.id == target_id)).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Monitoring target not found")
+    res = run_single_probe(db, row)
+    return {
+        "ok": True,
+        "status": res.status,
+        "latency_ms": res.latency_ms,
+        "status_code": res.status_code,
+        "resolved_ip": res.resolved_ip,
+        "error": res.error,
+        "checked_at": res.checked_at.isoformat(),
+    }
+
+
+@router.post("/cloud/probe-all")
+def probe_all_cloud_targets(db: Session = Depends(get_db)):
+    from app.services.cloud_monitor import run_cloud_monitor_cycle
+    res = run_cloud_monitor_cycle(db, worker_name="netspectre-embedded-worker", mode="embedded_scheduler", force=True)
+    return {"ok": True, **res}
+
+
+@router.get("/cloud/probes")
+def list_cloud_probes(target_id: str = "", limit: int = Query(default=100, le=500), db: Session = Depends(get_db)):
+    from app.models import CloudProbeResult
+    stmt = select(CloudProbeResult)
+    if target_id:
+        stmt = stmt.where(CloudProbeResult.target_id == target_id)
+    rows = db.execute(stmt.order_by(desc(CloudProbeResult.checked_at)).limit(limit)).scalars().all()
+    return {
+        "probes": [
+            {
+                "id": p.id,
+                "target_id": p.target_id,
+                "status": p.status,
+                "latency_ms": p.latency_ms,
+                "status_code": p.status_code,
+                "resolved_ip": p.resolved_ip,
+                "error": p.error,
+                "checked_at": p.checked_at.isoformat(),
+            }
+            for p in rows
+        ]
+    }

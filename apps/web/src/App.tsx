@@ -150,6 +150,7 @@ function AppShell() {
           <Route path="/investigations" element={<InvestigationsPage />} />
           <Route path="/ai-analyst" element={<AIAnalystPage />} />
           <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/cloud" element={<AgentsPage />} />
           <Route path="/interfaces" element={<InterfacesPage />} />
           <Route path="/alerts" element={<AlertsPage />} />
           <Route path="/policies" element={<PoliciesPage />} />

@@ -19,13 +19,58 @@ logger = logging.getLogger("netspectre")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    import asyncio
+    from starlette.concurrency import run_in_threadpool
+    from app.core.database import SessionLocal
+    from app.services.cloud_monitor import run_cloud_monitor_cycle
+
     logger.info("Connecting to database (%s mode)...", settings.netspectre_env)
     wait_for_db()
     logger.info("Initializing NetSpectre database schema & additive migrations...")
     Base.metadata.create_all(bind=engine)
     ensure_schema_migrations()
+
+    stop_event = asyncio.Event()
+    scheduler_task = None
+    embedded_enabled = os.environ.get("NETSPECTRE_EMBEDDED_WORKER", "true").lower() in ("1", "true", "yes")
+    if embedded_enabled:
+        def _cycle_sync():
+            db = SessionLocal()
+            try:
+                return run_cloud_monitor_cycle(db, worker_name="netspectre-embedded-worker", mode="embedded_scheduler")
+            finally:
+                db.close()
+
+        async def _cloud_loop():
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=3.0)
+                return
+            except asyncio.TimeoutError:
+                pass
+            while not stop_event.is_set():
+                try:
+                    res = await run_in_threadpool(_cycle_sync)
+                    if res.get("targets_checked", 0) > 0:
+                        logger.info("Cloud monitor cycle: checked=%d errors=%d %.1fms", res["targets_checked"], res["errors"], res["duration_ms"])
+                except Exception as exc:
+                    logger.warning("Embedded cloud monitor cycle error: %s", exc)
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=30.0)
+                except asyncio.TimeoutError:
+                    continue
+
+        scheduler_task = asyncio.create_task(_cloud_loop())
+        logger.info("Embedded Cloud Monitor scheduler started (30s tick).")
+
     logger.info("NetSpectre API ready.")
     yield
+    stop_event.set()
+    if scheduler_task:
+        scheduler_task.cancel()
+        try:
+            await scheduler_task
+        except (asyncio.CancelledError, Exception):
+            pass
     logger.info("NetSpectre API shutting down cleanly.")
 
 

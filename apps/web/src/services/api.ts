@@ -118,6 +118,15 @@ export const api = {
     req(`/preferences/${key}`, { method: 'PUT', body: JSON.stringify({ value }) }),
   diagnostics: () => req<any>('/diagnostics'),
   purgeAll: () => req<any>('/privacy/purge', { method: 'POST' }),
+  cloudOverview: () => req<any>('/cloud/overview'),
+  cloudTargets: () => req<{ targets: any[] }>('/cloud/targets'),
+  createCloudTarget: (body: any) => req<any>('/cloud/targets', { method: 'POST', body: JSON.stringify(body) }),
+  updateCloudTarget: (id: string, body: any) => req<any>(`/cloud/targets/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteCloudTarget: (id: string) => req<any>(`/cloud/targets/${id}`, { method: 'DELETE' }),
+  probeCloudTarget: (id: string) => req<any>(`/cloud/targets/${id}/probe`, { method: 'POST' }),
+  probeAllCloudTargets: () => req<any>('/cloud/probe-all', { method: 'POST' }),
+  cloudProbes: (targetId = '', limit = 100) =>
+    req<{ probes: any[] }>(`/cloud/probes?target_id=${encodeURIComponent(targetId)}&limit=${limit}`),
 };
 
 export function formatBps(bps: number): string {

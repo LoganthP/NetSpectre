@@ -10,6 +10,8 @@ services:
         fromDatabase:
           name: netspectre-db
           property: connectionString
+      - key: NETSPECTRE_ADMIN_PASSWORD
+        generateValue: true
       - key: NETSPECTRE_SECRET_KEY
         generateValue: true
       - key: NETSPECTRE_ENV
@@ -28,10 +30,6 @@ services:
         value: ""
       - key: NETSPECTRE_RETENTION_DAYS
         value: "30"
-      - key: NETSPECTRE_CORS_ORIGINS
-        value: https://netspectre.onrender.com
-      - key: NETSPECTRE_PUBLIC_URL
-        value: https://netspectre.onrender.com
 
 databases:
   - name: netspectre-db

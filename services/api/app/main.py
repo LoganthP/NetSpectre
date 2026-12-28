@@ -1,3 +1,6 @@
+import base64
+import hmac
+import re
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -90,6 +93,49 @@ app.add_middleware(
 )
 
 
+class RenderAccess:
+    """Protect dashboard HTTP and live sockets while preserving agent auth."""
+
+    def __init__(self, app):
+        self.app = app
+        password = os.environ.get("NETSPECTRE_ADMIN_PASSWORD", "")
+        if len(password) < 24:
+            raise RuntimeError("Set a generated NETSPECTRE_ADMIN_PASSWORD on Render")
+        self.expected = b"Basic " + base64.b64encode(("admin:" + password).encode())
+
+    async def __call__(self, scope, receive, send):
+        kind = scope["type"]
+        if kind not in {"http", "websocket"}:
+            return await self.app(scope, receive, send)
+        path = scope["path"]
+        method = scope.get("method")
+        if ((method == "GET" and path == "/ready")
+                or (kind == "websocket" and path == "/api/v1/ws/agent")
+                or (method == "POST" and (
+                    path in {"/api/v1/agents/enroll", "/api/v1/ingest/batch"}
+                    or re.fullmatch(r"/api/v1/agents/[^/]+/heartbeat", path)))):
+            return await self.app(scope, receive, send)
+
+        headers = dict(scope["headers"])
+        origin = headers.get(b"origin")
+        if origin and origin != b"https://" + headers.get(b"host", b""):
+            if kind == "websocket":
+                return await send({"type": "websocket.close", "code": 1008})
+            return await JSONResponse({"detail": "Forbidden"}, 403)(scope, receive, send)
+        if hmac.compare_digest(headers.get(b"authorization", b""), self.expected):
+            return await self.app(scope, receive, send)
+        if kind == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
+        response = JSONResponse({"detail": "Sign in required"}, 401,
+                                headers={"WWW-Authenticate": 'Basic realm="NetSpectre"',
+                                         "Cache-Control": "no-store"})
+        await response(scope, receive, send)
+
+
+if os.getenv("RENDER") == "true":
+    app.add_middleware(RenderAccess)
+
+
 @app.get("/ready")
 def readiness_check():
     """Render / Kubernetes readiness probe checking PostgreSQL connectivity."""
@@ -97,8 +143,8 @@ def readiness_check():
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return {"ready": True, "env": settings.netspectre_env}
-    except Exception as exc:
-        return JSONResponse(status_code=503, content={"ready": False, "error": str(exc)})
+    except Exception:
+        return JSONResponse(status_code=503, content={"ready": False})
 
 
 app.include_router(router)
@@ -114,7 +160,9 @@ if _static_dir and os.path.isdir(_static_dir):
     def serve_spa(full_path: str):
         if full_path.startswith("api/"):
             return JSONResponse(status_code=404, content={"detail": "Not found"})
-        candidate = os.path.join(_static_dir, full_path)
-        if full_path and os.path.isfile(candidate):
+        candidate = os.path.realpath(os.path.join(_static_dir, full_path or "index.html"))
+        if not candidate.startswith(os.path.realpath(_static_dir) + os.sep):
+            return JSONResponse(status_code=404, content={"detail": "Not found"})
+        if os.path.isfile(candidate):
             return FileResponse(candidate)
         return FileResponse(os.path.join(_static_dir, "index.html"))

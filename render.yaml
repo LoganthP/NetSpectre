@@ -7,9 +7,10 @@ services:
     healthCheckPath: /ready
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: netspectre-db
-          property: connectionString
+        # Ephemeral on Render Free. Override with external PostgreSQL for persistence.
+        value: sqlite:////app/netspectre.db
+      - key: NETSPECTRE_ADMIN_PASSWORD
+        generateValue: true
       - key: NETSPECTRE_SECRET_KEY
         generateValue: true
       - key: NETSPECTRE_ENV
@@ -34,6 +35,7 @@ services:
         value: ""
       - key: NETSPECTRE_RETENTION_DAYS
         value: "30"
+<<<<<<< HEAD
       - key: NETSPECTRE_CORS_ORIGINS
         value: https://netspectre.onrender.com
       - key: NETSPECTRE_PUBLIC_URL
@@ -65,3 +67,5 @@ databases:
     user: netspectre
     plan: free
     postgresMajorVersion: "16"
+=======
+>>>>>>> 89ca1b819863678cc1bed2b395c4a6967cd8067c

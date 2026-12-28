@@ -274,7 +274,7 @@ export function AgentsPage() {
               <button onClick={() => setPairing(null)} className="px-3 py-1.5 rounded border border-[var(--border-subtle)] text-xs">Dismiss</button>
             </div>
             <p className="text-[10px] text-[var(--text-muted)]">
-              Keep the PowerShell agent process running. It sends real process, socket and interface snapshots to this Render instance every few seconds. The code can only be used once.
+              Keep the PowerShell agent process running. It sends real process, socket and interface snapshots to this Render instance every few seconds. The Render pairing uses a separate saved credential file, so it does not overwrite an existing localhost:8083 agent pairing. The code can only be used once.
             </p>
           </div>
         )}

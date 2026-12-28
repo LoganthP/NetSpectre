@@ -2296,7 +2296,7 @@ def cloud_overview(db: Session = Depends(get_db)):
 @router.get("/cloud/targets")
 def list_cloud_targets(db: Session = Depends(get_db)):
     from app.models import CloudMonitorTarget
-    from app.services.cloud_monitor import ensure_default_targets
+    from app.services.cloud_monitor import ensure_default_targets, to_utc_iso
     ensure_default_targets(db)
     rows = db.execute(select(CloudMonitorTarget).order_by(CloudMonitorTarget.name)).scalars().all()
     return {
@@ -2315,7 +2315,7 @@ def list_cloud_targets(db: Session = Depends(get_db)):
                 "last_status": t.last_status,
                 "last_latency_ms": t.last_latency_ms,
                 "last_error": t.last_error,
-                "last_checked_at": t.last_checked_at.isoformat() if t.last_checked_at else None,
+                "last_checked_at": to_utc_iso(t.last_checked_at),
             }
             for t in rows
         ]
@@ -2385,7 +2385,7 @@ def delete_cloud_target(target_id: str, db: Session = Depends(get_db)):
 @router.post("/cloud/targets/{target_id}/probe")
 def probe_cloud_target(target_id: str, db: Session = Depends(get_db)):
     from app.models import CloudMonitorTarget
-    from app.services.cloud_monitor import run_single_probe
+    from app.services.cloud_monitor import run_single_probe, to_utc_iso
     row = db.execute(select(CloudMonitorTarget).where(CloudMonitorTarget.id == target_id)).scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Monitoring target not found")
@@ -2397,7 +2397,7 @@ def probe_cloud_target(target_id: str, db: Session = Depends(get_db)):
         "status_code": res.status_code,
         "resolved_ip": res.resolved_ip,
         "error": res.error,
-        "checked_at": res.checked_at.isoformat(),
+        "checked_at": to_utc_iso(res.checked_at),
     }
 
 
@@ -2411,6 +2411,7 @@ def probe_all_cloud_targets(db: Session = Depends(get_db)):
 @router.get("/cloud/probes")
 def list_cloud_probes(target_id: str = "", limit: int = Query(default=100, le=500), db: Session = Depends(get_db)):
     from app.models import CloudProbeResult
+    from app.services.cloud_monitor import to_utc_iso
     stmt = select(CloudProbeResult)
     if target_id:
         stmt = stmt.where(CloudProbeResult.target_id == target_id)
@@ -2425,7 +2426,7 @@ def list_cloud_probes(target_id: str = "", limit: int = Query(default=100, le=50
                 "status_code": p.status_code,
                 "resolved_ip": p.resolved_ip,
                 "error": p.error,
-                "checked_at": p.checked_at.isoformat(),
+                "checked_at": to_utc_iso(p.checked_at),
             }
             for p in rows
         ]

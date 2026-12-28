@@ -40,12 +40,13 @@ class EventHub:
         data = json.dumps(envelope, default=str)
         async with self._lock:
             clients = list(self._clients)
-        stale: list[WebSocket] = []
-        for ws in clients:
+        async def deliver(ws: WebSocket):
             try:
-                await ws.send_text(data)
+                await asyncio.wait_for(ws.send_text(data), timeout=1.0)
+                return None
             except Exception:
-                stale.append(ws)
+                return ws
+        stale = [ws for ws in await asyncio.gather(*(deliver(ws) for ws in clients)) if ws is not None]
         if stale:
             async with self._lock:
                 for ws in stale:

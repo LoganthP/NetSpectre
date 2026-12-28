@@ -758,15 +758,16 @@ def list_interfaces(db: Session = Depends(get_db)):
 def get_traffic_analytics(minutes: int = Query(default=60, le=10080), db: Session = Depends(get_db)):
     cutoff = utcnow() - timedelta(minutes=minutes)
     samples = db.execute(
-        select(TrafficSample).where(TrafficSample.sampled_at >= cutoff).order_by(TrafficSample.sampled_at.asc()).limit(4000)
+        select(TrafficSample).where(TrafficSample.sampled_at >= cutoff).order_by(TrafficSample.sampled_at.desc()).limit(4000)
     ).scalars().all()
 
     # Aggregate non-loopback rates by rounded timestamp bucket
     buckets: dict[str, dict[str, Any]] = {}
     for s in samples:
-        if "loopback" in s.if_name.lower():
+        if s.if_name.lower() == "lo" or "loopback" in s.if_name.lower():
             continue
-        ts_key = s.sampled_at.replace(microsecond=0).isoformat()
+        sample_time = s.sampled_at if s.sampled_at.tzinfo else s.sampled_at.replace(tzinfo=utcnow().tzinfo)
+        ts_key = sample_time.replace(microsecond=0).isoformat()
         b = buckets.setdefault(ts_key, {"timestamp": ts_key, "rx_rate_bps": 0.0, "tx_rate_bps": 0.0, "counter_reset": False})
         b["rx_rate_bps"] += s.rx_rate_bps
         b["tx_rate_bps"] += s.tx_rate_bps

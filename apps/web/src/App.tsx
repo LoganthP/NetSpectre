@@ -54,6 +54,7 @@ function LiveSocketBridge() {
     let ws: WebSocket | null = null;
     let retryTimer: any;
     let lastInvalidateAt = 0;
+    let lastCloudInvalidateAt = 0;
 
     const connect = () => {
       if (closed) return;
@@ -66,15 +67,19 @@ function LiveSocketBridge() {
           bumpLiveTick(msg.timestamp || new Date().toISOString());
           if (msg.event_type === 'traffic.sampled' || msg.event_type === 'agent.connected' || msg.event_type === 'cloud.probe.completed') {
             const now = Date.now();
-            if (now - lastInvalidateAt >= 4000) {
+            if (msg.event_type !== 'cloud.probe.completed' && now - lastInvalidateAt >= 2000) {
               lastInvalidateAt = now;
               qc.invalidateQueries({ queryKey: ['overview'] });
               qc.invalidateQueries({ queryKey: ['overview-mini'] });
-              qc.invalidateQueries({ queryKey: ['cloud-health'] });
-              if (msg.event_type === 'cloud.probe.completed') {
-                qc.invalidateQueries({ queryKey: ['cloud-overview'] });
-                qc.invalidateQueries({ queryKey: ['atlas-paths-ov'] });
+              for (const key of ['topology-full', 'topology-3d', 'applications', 'connections', 'analytics', 'overview-analytics', 'traffic-ov']) {
+                qc.invalidateQueries({ queryKey: [key], refetchType: 'active' }, { cancelRefetch: false });
               }
+            }
+            if (msg.event_type === 'cloud.probe.completed' && now - lastCloudInvalidateAt >= 2000) {
+              lastCloudInvalidateAt = now;
+              qc.invalidateQueries({ queryKey: ['cloud-health'] });
+              qc.invalidateQueries({ queryKey: ['cloud-overview'] });
+              qc.invalidateQueries({ queryKey: ['atlas-paths-ov'] });
             }
           }
         } catch {

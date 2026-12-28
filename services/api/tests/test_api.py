@@ -167,3 +167,18 @@ def test_render_runtime_collector_persists_real_samples(client):
         assert db.get(Agent, AGENT_ID).capabilities_json["source"] == "render_runtime"
         if interfaces:
             assert db.execute(select(TrafficSample).where(TrafficSample.agent_id == AGENT_ID)).scalars().first()
+
+
+def test_runtime_sampling_interval_and_loopback_analytics(client):
+    from app.core.database import SessionLocal
+    from app.services.render_runtime import sample_runtime, AGENT_ID
+    from app.models import Agent
+    with SessionLocal() as db:
+        result = sample_runtime(db, interval_ms=2500)
+        assert result is not None
+        assert db.get(Agent, AGENT_ID).last_sequence == result["sequence"]
+    response = client.get("/api/v1/analytics/traffic?minutes=30")
+    assert response.status_code == 200
+    series = response.json()["series"]
+    assert all(row["timestamp"].endswith("+00:00") for row in series)
+    assert [row["timestamp"] for row in series] == sorted(row["timestamp"] for row in series)

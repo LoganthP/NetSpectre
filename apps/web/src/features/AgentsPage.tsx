@@ -174,11 +174,11 @@ export function AgentsPage() {
             <h1 className="font-display text-xl font-semibold">Cloud Infrastructure Monitor</h1>
             <ProvenanceBadge type="live" />
             <span className="font-mono-tech text-[10px] px-2 py-0.5 rounded-full bg-[var(--accent-cyan)]/14 text-[var(--accent-cyan)] border border-[var(--accent-cyan)]/35">
-              RENDER-NATIVE · NO WINDOWS AGENT REQUIRED
+              CLOUD PROBES + OPTIONAL HOST AGENT
             </span>
           </div>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Real-time health of NetSpectre cloud services and authorized outbound HTTP/HTTPS, DNS, and TCP probes. Zero host agent installation required.
+            Cloud-side endpoint probes run independently. Pair a host agent below to stream this computer's real processes, sockets and interface counters.
           </p>
         </div>
         <div className="flex items-center gap-2">

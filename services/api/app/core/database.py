@@ -93,6 +93,8 @@ def ensure_schema_migrations() -> None:
                         conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
             except Exception as exc:
                 logger.warning("Migration skip %s.%s: %s", table, col, exc)
+        # Index the live analytics time-window query on both database engines.
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_traffic_sampled_at ON traffic_samples (sampled_at)"))
         # Idempotent performance indexes for high-volume tables
         if is_pg:
             indexes = [

@@ -27,6 +27,22 @@ def test_health(client):
     assert r.json()["status"] == "ok"
 
 
+def test_enrollment_command_uses_configured_public_url(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "netspectre_public_url", "https://netspectre.onrender.com")
+    response = client.post("/api/v1/agents/enrollment-codes", json={"label": "Render test"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["server_url"] == "https://netspectre.onrender.com"
+    assert payload["command_windows"].startswith(
+        ".\\\\scripts\\\\start-agent.ps1 -Server https://netspectre.onrender.com -EnrollCode "
+    )
+    assert payload["command_linux"].startswith(
+        "./agent/bin/netspectre-agent-linux --server https://netspectre.onrender.com --enroll-code "
+    )
+
+
 def test_unauthorized_ingest_rejected(client):
     r = client.post("/api/v1/ingest/batch", json={
         "agent_id": "fake",

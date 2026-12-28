@@ -70,9 +70,40 @@ async def lifespan(_app: FastAPI):
         scheduler_task = asyncio.create_task(_cloud_loop())
         logger.info("Embedded Cloud Monitor scheduler started (30s tick).")
 
+    runtime_task = None
+    if os.getenv("RENDER") == "true" and os.getenv("NETSPECTRE_RUNTIME_COLLECTOR", "true").lower() in ("true", "1", "yes"):
+        from app.services.render_runtime import sample_runtime
+
+        def _runtime_sync():
+            with SessionLocal() as db:
+                return sample_runtime(db)
+
+        async def _runtime_loop():
+            from app.services.hub import hub
+            while not stop_event.is_set():
+                try:
+                    summary = await run_in_threadpool(_runtime_sync)
+                    if summary is not None:
+                        await hub.emit("traffic.sampled", summary, provenance="live")
+                except Exception:
+                    logger.exception("Render runtime sample failed")
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    continue
+
+        runtime_task = asyncio.create_task(_runtime_loop())
+        logger.info("Built-in Render service telemetry collector started (5s tick).")
+
     logger.info("NetSpectre API ready.")
     yield
     stop_event.set()
+    if runtime_task:
+        runtime_task.cancel()
+        try:
+            await runtime_task
+        except asyncio.CancelledError:
+            pass
     if scheduler_task:
         scheduler_task.cancel()
         try:

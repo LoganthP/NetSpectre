@@ -7,8 +7,9 @@ services:
     healthCheckPath: /ready
     envVars:
       - key: DATABASE_URL
-        # Ephemeral on Render Free. Override with external PostgreSQL for persistence.
-        value: sqlite:////app/netspectre.db
+        fromDatabase:
+          name: netspectre-db
+          property: connectionString
       - key: NETSPECTRE_ADMIN_PASSWORD
         generateValue: true
       - key: NETSPECTRE_SECRET_KEY
@@ -17,8 +18,6 @@ services:
         value: production
       - key: NETSPECTRE_CLOUD_MODE
         value: "true"
-      # Embedded async scheduler keeps HTTP/DNS/TCP cloud monitoring active on Render Free tier.
-      # Set to "false" when enabling the dedicated Render Background Worker service below (paid plan).
       - key: NETSPECTRE_EMBEDDED_WORKER
         value: "true"
       - key: NETSPECTRE_SERVE_STATIC_DIR
@@ -35,31 +34,19 @@ services:
         value: ""
       - key: NETSPECTRE_RETENTION_DAYS
         value: "30"
-<<<<<<< HEAD
       - key: NETSPECTRE_CORS_ORIGINS
         value: https://netspectre.onrender.com
       - key: NETSPECTRE_PUBLIC_URL
         value: https://netspectre.onrender.com
 
-  # Optional dedicated Background Worker (requires Render paid worker plan).
-  # Uncomment when upgrading from Free tier and set NETSPECTRE_EMBEDDED_WORKER="false" on the web service.
+  # Optional dedicated Background Worker (requires a paid Render worker plan).
+  # Keep the embedded scheduler enabled on the Free web service.
   # - type: worker
   #   name: netspectre-worker
   #   runtime: docker
   #   dockerfilePath: ./Dockerfile
   #   plan: starter
   #   dockerCommand: python -m app.worker
-  #   envVars:
-  #     - key: DATABASE_URL
-  #       fromDatabase:
-  #         name: netspectre-db
-  #         property: connectionString
-  #     - key: NETSPECTRE_ENV
-  #       value: production
-  #     - key: NETSPECTRE_WORKER_INTERVAL_SECONDS
-  #       value: "30"
-  #     - key: NETSPECTRE_RETENTION_DAYS
-  #       value: "30"
 
 databases:
   - name: netspectre-db
@@ -67,5 +54,3 @@ databases:
     user: netspectre
     plan: free
     postgresMajorVersion: "16"
-=======
->>>>>>> 89ca1b819863678cc1bed2b395c4a6967cd8067c

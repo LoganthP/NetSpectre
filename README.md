@@ -758,13 +758,9 @@ That is expected. The agent can measure bytes per network interface, but not per
 
 <img src="assets/divider.svg" width="100%" alt=""/>
 
-## 📄 License
-
-MIT.
+## 📄 License-MIT
 
 <div align="center">
-
-<img src="assets/divider.svg" width="100%" alt=""/>
 
 <img src="assets/netspectre-mark.svg" width="56" alt="NetSpectre logo"/>
 

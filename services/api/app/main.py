@@ -115,9 +115,9 @@ if _static_dir and os.path.isdir(_static_dir):
     def serve_spa(full_path: str):
         if full_path.startswith("api/"):
             return JSONResponse(status_code=404, content={"detail": "Not found"})
-        candidate = os.path.realpath(os.path.join(_static_dir, full_path))
+        candidate = os.path.realpath(os.path.join(_static_dir, full_path or "index.html"))
         if not candidate.startswith(os.path.realpath(_static_dir) + os.sep):
             return JSONResponse(status_code=404, content={"detail": "Not found"})
-        if full_path and os.path.isfile(candidate):
+        if os.path.isfile(candidate):
             return FileResponse(candidate)
         return FileResponse(os.path.join(_static_dir, "index.html"))

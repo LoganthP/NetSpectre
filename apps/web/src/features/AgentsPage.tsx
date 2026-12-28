@@ -98,9 +98,19 @@ export function AgentsPage() {
     if (!pairing?.command_windows) return;
     try {
       await navigator.clipboard.writeText(pairing.command_windows);
-      setNotice('Render agent command copied. Run it from the NetSpectre repository folder in PowerShell.');
+      setNotice('One-time Render pairing command copied.');
     } catch {
       setNotice('Clipboard access is unavailable. Select and copy the command shown below.');
+    }
+  };
+
+  const copyAgentRestartCommand = async () => {
+    if (!pairing?.command_windows_restart) return;
+    try {
+      await navigator.clipboard.writeText(pairing.command_windows_restart);
+      setNotice('Render agent restart command copied. No new pairing code is needed.');
+    } catch {
+      setNotice('Clipboard access is unavailable. Select and copy the restart command shown below.');
     }
   };
 
@@ -270,11 +280,16 @@ export function AgentsPage() {
             </p>
             <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-md bg-[var(--bg-base)] border border-[var(--border-subtle)] p-3 text-[11px] font-mono-tech text-[var(--accent-cyan)]">{pairing.command_windows}</pre>
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={copyAgentCommand} className="px-3 py-1.5 rounded bg-[var(--accent-cyan)] text-[#061016] text-xs font-semibold">Copy PowerShell command</button>
+              <button onClick={copyAgentCommand} className="px-3 py-1.5 rounded bg-[var(--accent-cyan)] text-[#061016] text-xs font-semibold">Copy one-time pairing command</button>
               <button onClick={() => setPairing(null)} className="px-3 py-1.5 rounded border border-[var(--border-subtle)] text-xs">Dismiss</button>
             </div>
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-2 space-y-1">
+              <div className="text-[10px] font-semibold text-[var(--text-secondary)]">Use this command for future restarts (no enrollment code):</div>
+              <pre className="overflow-x-auto whitespace-pre-wrap break-all text-[10px] font-mono-tech text-[var(--text-muted)]">{pairing.command_windows_restart}</pre>
+              <button onClick={copyAgentRestartCommand} className="px-2.5 py-1 rounded border border-[var(--border-subtle)] text-[10px]">Copy restart command</button>
+            </div>
             <p className="text-[10px] text-[var(--text-muted)]">
-              Keep the PowerShell agent process running. It sends real process, socket and interface snapshots to this Render instance every few seconds. The Render pairing uses a separate saved credential file, so it does not overwrite an existing localhost:8083 agent pairing. The code can only be used once.
+              Keep the PowerShell agent process running. It sends real process, socket and interface snapshots to this Render instance every few seconds. The Render pairing uses a separate saved credential file, so it does not overwrite an existing localhost:8083 agent pairing. The enrollment code can only be used once.
             </p>
           </div>
         )}

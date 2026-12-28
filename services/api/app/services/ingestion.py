@@ -3,7 +3,7 @@ import hashlib
 import os
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 
 from app.core.security import classify_ip, utcnow
@@ -83,9 +83,10 @@ def ingest_batch(db: Session, agent: Agent, batch: TelemetryBatch) -> dict[str, 
         a.identity_key: a
         for a in db.execute(select(Application).where(Application.agent_id == agent.id)).scalars().all()
     }
+    process_keys = [p.instance_key for p in batch.processes]
     proc_cache: dict[str, ProcessInstance] = {
         p.instance_key: p
-        for p in db.execute(select(ProcessInstance).where(ProcessInstance.agent_id == agent.id)).scalars().all()
+        for p in db.execute(select(ProcessInstance).where(ProcessInstance.agent_id == agent.id, or_(ProcessInstance.is_active.is_(True), ProcessInstance.instance_key.in_(process_keys)))).scalars().all()
     }
 
     seen_proc_keys: set[str] = set()
@@ -165,12 +166,13 @@ def ingest_batch(db: Session, agent: Agent, batch: TelemetryBatch) -> dict[str, 
             ))
 
     # Connections lifecycle diffing
+    connection_keys = [_conn_key(c) for c in batch.connections]
     existing_conns: dict[str, ConnectionRecord] = {
         c.conn_key: c
-        for c in db.execute(select(ConnectionRecord).where(ConnectionRecord.agent_id == agent.id)).scalars().all()
+        for c in db.execute(select(ConnectionRecord).where(ConnectionRecord.agent_id == agent.id, or_(ConnectionRecord.is_active.is_(True), ConnectionRecord.conn_key.in_(connection_keys)))).scalars().all()
     }
     existing_dests: dict[str, DestinationIntel] = {
-        d.ip: d for d in db.execute(select(DestinationIntel)).scalars().all()
+        d.ip: d for d in db.execute(select(DestinationIntel).where(DestinationIntel.ip.in_({c.remote_ip for c in batch.connections if c.remote_ip and c.remote_ip not in ('*', '0.0.0.0', '::')}))).scalars().all()
     }
     new_public_dests: list[tuple[str, str, int]] = []  # (ip, app_name, port)
     seen_conn_keys: set[str] = set()

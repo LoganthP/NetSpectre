@@ -91,13 +91,16 @@ async def lifespan(_app: FastAPI):
     if os.getenv("RENDER") == "true" and os.getenv("NETSPECTRE_RUNTIME_COLLECTOR", "true").lower() in ("true", "1", "yes"):
         from app.services.render_runtime import sample_runtime
 
+        runtime_interval = 2.5
+
         def _runtime_sync():
             with SessionLocal() as db:
-                return sample_runtime(db)
+                return sample_runtime(db, interval_ms=int(runtime_interval * 1000))
 
         async def _runtime_loop():
             from app.services.hub import hub
             while not stop_event.is_set():
+                started = asyncio.get_running_loop().time()
                 try:
                     summary = await run_in_threadpool(_runtime_sync)
                     if summary is not None:
@@ -105,12 +108,12 @@ async def lifespan(_app: FastAPI):
                 except Exception:
                     logger.exception("Render runtime sample failed")
                 try:
-                    await asyncio.wait_for(stop_event.wait(), timeout=5.0)
+                    await asyncio.wait_for(stop_event.wait(), timeout=max(0.25, runtime_interval - (asyncio.get_running_loop().time() - started)))
                 except asyncio.TimeoutError:
                     continue
 
         runtime_task = asyncio.create_task(_runtime_loop())
-        logger.info("Built-in Render service telemetry collector started (5s tick).")
+        logger.info("Built-in Render service telemetry collector started (2.5s tick).")
 
     logger.info("NetSpectre API ready.")
     yield

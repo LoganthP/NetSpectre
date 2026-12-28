@@ -6,10 +6,10 @@ services:
     plan: free
     healthCheckPath: /ready
     envVars:
+      # Render Free's local filesystem is ephemeral. Keep this setting unchanged
+      # until the existing SQLite telemetry is explicitly migrated to PostgreSQL.
       - key: DATABASE_URL
-        fromDatabase:
-          name: netspectre-db
-          property: connectionString
+        value: sqlite:////app/netspectre.db
       - key: NETSPECTRE_ADMIN_PASSWORD
         generateValue: true
       - key: NETSPECTRE_SECRET_KEY
@@ -18,6 +18,7 @@ services:
         value: production
       - key: NETSPECTRE_CLOUD_MODE
         value: "true"
+      # Embedded scheduler runs while the Render web service is awake.
       - key: NETSPECTRE_EMBEDDED_WORKER
         value: "true"
       - key: NETSPECTRE_SERVE_STATIC_DIR
@@ -40,7 +41,7 @@ services:
         value: https://netspectre.onrender.com
 
   # Optional dedicated Background Worker (requires a paid Render worker plan).
-  # Keep the embedded scheduler enabled on the Free web service.
+  # Set NETSPECTRE_EMBEDDED_WORKER="false" on the web service when enabling it.
   # - type: worker
   #   name: netspectre-worker
   #   runtime: docker
@@ -49,6 +50,7 @@ services:
   #   dockerCommand: python -m app.worker
 
 databases:
+  # Reserved for a separately planned SQLite-to-PostgreSQL migration.
   - name: netspectre-db
     databaseName: netspectre
     user: netspectre

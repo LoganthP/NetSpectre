@@ -69,6 +69,50 @@ export function AgentsPage() {
   const trend: any[] = data?.latency_trend || [];
   const capabilities: any[] = data?.capabilities || [];
 
+  // Host telemetry is a separate, optional source from Render-native cloud probes.
+  const { data: hostAgentData, refetch: refetchHostAgents } = useQuery({
+    queryKey: ['host-agents'],
+    queryFn: api.agents,
+    refetchInterval: 5000,
+    placeholderData: (prev) => prev,
+  });
+  const hostAgents: any[] = hostAgentData?.agents || [];
+  const [pairing, setPairing] = useState<any>(null);
+  const [creatingPairing, setCreatingPairing] = useState(false);
+
+  const generatePairing = async () => {
+    setCreatingPairing(true);
+    setNotice('');
+    try {
+      const result = await api.createEnrollmentCode('Render host telemetry');
+      setPairing(result);
+      refetchHostAgents();
+    } catch (err: any) {
+      setNotice(`Could not create host-agent pairing code: ${err.message}`);
+    } finally {
+      setCreatingPairing(false);
+    }
+  };
+
+  const copyAgentCommand = async () => {
+    if (!pairing?.command_windows) return;
+    try {
+      await navigator.clipboard.writeText(pairing.command_windows);
+      setNotice('Render agent command copied. Run it from the NetSpectre repository folder in PowerShell.');
+    } catch {
+      setNotice('Clipboard access is unavailable. Select and copy the command shown below.');
+    }
+  };
+
+  const setAgentState = async (agent: any, desired_state: string) => {
+    try {
+      await api.controlAgent(agent.id, { desired_state });
+      await refetchHostAgents();
+    } catch (err: any) {
+      setNotice(`Could not update agent: ${err.message}`);
+    }
+  };
+
   const runAll = async () => {
     setProbingAll(true);
     setNotice('');
@@ -161,6 +205,80 @@ export function AgentsPage() {
           <button onClick={() => setNotice('')}><X className="h-3.5 w-3.5" /></button>
         </div>
       )}
+
+      {/* Native host telemetry pairing — required for local process/socket/interface data */}
+      <Panel innerClassName="p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-display text-sm font-semibold flex items-center gap-2">
+              <Server className="h-4 w-4 text-[var(--accent-cyan)]" />
+              Host Telemetry Agents
+              <span className="font-mono-tech text-[10px] text-[var(--text-muted)]">{hostAgents.filter((a) => a.status === 'online').length} online / {hostAgents.length} enrolled</span>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] mt-1">
+              Connect the native collector on your computer to this Render deployment. Cloud probes alone cannot read local applications, sockets or interface counters.
+            </p>
+          </div>
+          <button
+            onClick={generatePairing}
+            disabled={creatingPairing}
+            className="px-3 py-1.5 rounded-lg border border-[var(--accent-cyan)]/45 bg-[var(--accent-cyan)]/12 text-[var(--accent-cyan)] text-xs font-medium flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {creatingPairing ? 'Generating…' : 'Pair this computer'}
+          </button>
+        </div>
+
+        {hostAgents.length > 0 ? (
+          <div className="space-y-2">
+            {hostAgents.map((agent) => (
+              <div key={agent.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)]/50 px-3 py-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">{agent.name}</span>
+                    <span className={`font-mono-tech text-[9.5px] uppercase px-2 py-0.5 rounded-full border ${statusBadgeColor(agent.status)}`}>{agent.status}</span>
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                    {agent.hostname} · {agent.platform} · {agent.agent_version} · last heartbeat {agent.last_heartbeat_at ? relativeTime(agent.last_heartbeat_at) : 'never'}
+                    {agent.last_error ? <span className="text-[var(--accent-coral)]"> · {agent.last_error}</span> : null}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  {agent.desired_state === 'paused' ? (
+                    <button onClick={() => setAgentState(agent, 'active')} className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[10px] hover:border-[var(--accent-cyan)]">Resume</button>
+                  ) : (
+                    <button onClick={() => setAgentState(agent, 'paused')} className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[10px] hover:border-[var(--accent-cyan)]">Pause</button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-[var(--border-subtle)] px-3 py-3 text-xs text-[var(--text-muted)]">
+            No host agent is paired with this Render deployment yet. Generate a one-time pairing command below to start real endpoint telemetry.
+          </div>
+        )}
+
+        {pairing && (
+          <div className="rounded-lg border border-[var(--accent-cyan)]/30 bg-[var(--accent-cyan)]/5 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">One-time Render pairing command</div>
+              <span className="text-[10px] text-[var(--text-muted)]">Expires {new Date(pairing.expires_at).toLocaleString()}</span>
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              On the Windows computer you want to monitor, open PowerShell in your cloned NetSpectre repository and run:
+            </p>
+            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-md bg-[var(--bg-base)] border border-[var(--border-subtle)] p-3 text-[11px] font-mono-tech text-[var(--accent-cyan)]">{pairing.command_windows}</pre>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={copyAgentCommand} className="px-3 py-1.5 rounded bg-[var(--accent-cyan)] text-[#061016] text-xs font-semibold">Copy PowerShell command</button>
+              <button onClick={() => setPairing(null)} className="px-3 py-1.5 rounded border border-[var(--border-subtle)] text-xs">Dismiss</button>
+            </div>
+            <p className="text-[10px] text-[var(--text-muted)]">
+              Keep the PowerShell agent process running. It sends real process, socket and interface snapshots to this Render instance every few seconds. The code can only be used once.
+            </p>
+          </div>
+        )}
+      </Panel>
 
       {/* Live Cloud Services Status Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3">

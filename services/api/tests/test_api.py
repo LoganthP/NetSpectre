@@ -48,6 +48,18 @@ def test_enrollment_command_uses_configured_public_url(client, monkeypatch):
         "./agent/bin/netspectre-agent-linux --server https://netspectre.onrender.com --enroll-code "
     )
 
+def test_cloud_monitor_timestamps_are_explicit_utc():
+    from datetime import datetime, timezone
+    from app.services.cloud_monitor import to_utc_iso
+
+    naive_sqlite_time = datetime(2026, 12, 28, 21, 20, 0)
+    aware_time = datetime(2026, 12, 28, 21, 20, 0, tzinfo=timezone.utc)
+    expected = "2026-12-28T21:20:00Z"
+    assert to_utc_iso(naive_sqlite_time) == expected
+    assert to_utc_iso(aware_time) == expected
+    assert to_utc_iso(None) is None
+
+
 def test_unauthorized_ingest_rejected(client):
     r = client.post("/api/v1/ingest/batch", json={
         "agent_id": "fake",

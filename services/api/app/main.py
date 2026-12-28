@@ -80,12 +80,12 @@ async def lifespan(_app: FastAPI):
                 except Exception as exc:
                     logger.warning("Embedded cloud monitor cycle error: %s", exc)
                 try:
-                    await asyncio.wait_for(stop_event.wait(), timeout=30.0)
+                    await asyncio.wait_for(stop_event.wait(), timeout=10.0)
                 except asyncio.TimeoutError:
                     continue
 
         scheduler_task = asyncio.create_task(_cloud_loop())
-        logger.info("Embedded Cloud Monitor scheduler started (30s tick).")
+        logger.info("Embedded Cloud Monitor scheduler started (10s tick).")
 
     runtime_task = None
     if os.getenv("RENDER") == "true" and os.getenv("NETSPECTRE_RUNTIME_COLLECTOR", "true").lower() in ("true", "1", "yes"):
@@ -104,8 +104,12 @@ async def lifespan(_app: FastAPI):
                 try:
                     summary = await run_in_threadpool(_runtime_sync)
                     if summary is not None:
+                        from app.services.runtime_diagnostics import record_sample
+                        record_sample(summary, (asyncio.get_running_loop().time() - started) * 1000)
                         await hub.emit("traffic.sampled", summary, provenance="live")
                 except Exception:
+                    from app.services.runtime_diagnostics import record_failure
+                    record_failure()
                     logger.exception("Render runtime sample failed")
                 try:
                     await asyncio.wait_for(stop_event.wait(), timeout=max(0.25, runtime_interval - (asyncio.get_running_loop().time() - started)))

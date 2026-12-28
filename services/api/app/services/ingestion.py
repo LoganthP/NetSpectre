@@ -324,7 +324,8 @@ def ingest_batch(db: Session, agent: Agent, batch: TelemetryBatch) -> dict[str, 
         tx_rate = 0.0
         reset = False
         if rec and rec.counters_valid and inf.counters_valid:
-            elapsed = (now - rec.updated_at).total_seconds()
+            previous = rec.updated_at if rec.updated_at.tzinfo else rec.updated_at.replace(tzinfo=utcnow().tzinfo)
+            elapsed = (now - previous).total_seconds()
             if elapsed >= 0.4:
                 if inf.rx_bytes >= rec.last_rx_bytes:
                     rx_rate = ((inf.rx_bytes - rec.last_rx_bytes) * 8.0) / elapsed
@@ -531,7 +532,7 @@ def _evaluate_signals(
     # 3. Evaluate user-configured alert rules with cooldown deduplication
     rules = db.execute(select(AlertRule).where(AlertRule.enabled.is_(True))).scalars().all()
     for rule in rules:
-        if rule.last_triggered_at and (now - rule.last_triggered_at).total_seconds() < rule.cooldown_seconds:
+        if rule.last_triggered_at and (now - (rule.last_triggered_at if rule.last_triggered_at.tzinfo else rule.last_triggered_at.replace(tzinfo=utcnow().tzinfo))).total_seconds() < rule.cooldown_seconds:
             continue
         fired_title = ""
         fired_reason = ""

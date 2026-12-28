@@ -612,7 +612,7 @@ The repository has a `render.yaml` Blueprint and a root `Dockerfile` that serve 
 1. Read the caution above: the hosted address would be open to anyone who finds it.
 2. In Render, choose **New → Blueprint** and pick this repository.
 3. If your address isn't `netspectre.onrender.com`, change `NETSPECTRE_PUBLIC_URL` and `NETSPECTRE_CORS_ORIGINS`.
-4. Open **More → Cloud Monitor** on your deployed site and choose **Pair this computer** under **Host Telemetry Agents**. Copy the generated PowerShell command and run it from your cloned NetSpectre repository on the Windows computer you want to monitor. The generated command targets the configured `NETSPECTRE_PUBLIC_URL` (for example, `https://netspectre.onrender.com`), not `localhost:8083`, and stores its credentials separately in `%APPDATA%\\NetSpectre\\render-agent.json` so an existing local pairing is preserved. Keep the agent process running.
+4. Open **More → Cloud Monitor** on your deployed site and choose **Pair this computer** under **Host Telemetry Agents**. Copy the generated PowerShell command and run it from your cloned NetSpectre repository on the Windows computer you want to monitor. The generated command targets the configured `NETSPECTRE_PUBLIC_URL` (for example, `https://netspectre.onrender.com`), not `localhost:8083`, and stores its credentials separately in `%APPDATA%\\NetSpectre\\render-agent.json` so an existing local pairing is preserved. Keep the agent process running. The page also provides a restart command that reuses the saved Render credentials without consuming another enrollment code.
 
 <img src="assets/divider.svg" width="100%" alt=""/>
 

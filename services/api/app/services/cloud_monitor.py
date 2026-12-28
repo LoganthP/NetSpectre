@@ -5,10 +5,12 @@ configured, authorized targets. Zero Windows agent / Go collector required.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import ipaddress
 import logging
 import os
 import socket
+import ssl
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -174,14 +176,75 @@ def _probe_tcp(endpoint: str, timeout_s: int) -> dict[str, Any]:
         return {"status": "down", "latency_ms": ms, "status_code": 0, "resolved_ip": "", "error": str(exc)[:180]}
 
 
-def run_single_probe(db: Session, target: CloudMonitorTarget) -> CloudProbeResult:
-    if target.target_type == "dns":
-        res = _probe_dns(target.endpoint, target.timeout_seconds)
-    elif target.target_type == "tcp":
-        res = _probe_tcp(target.endpoint, target.timeout_seconds)
+def _register_public_probe_ip(db: Session, raw_ip: str, hostname: str = "") -> None:
+    """Safely record a genuinely public IP resolved by a cloud probe into DestinationIntel."""
+    ip_str = (raw_ip or "").strip()
+    if not ip_str:
+        return
+    try:
+        ip_obj = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return
+    if not ip_obj.is_global or ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast:
+        return
+    # Skip RFC 5737 / 3849 documentation ranges
+    for cidr in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32"):
+        if ip_obj in ipaddress.ip_network(cidr):
+            return
+    existing = db.execute(select(DestinationIntel).where(DestinationIntel.ip == ip_str)).scalar_one_or_none()
+    now = utcnow()
+    if not existing:
+        di = DestinationIntel(
+            ip=ip_str,
+            ip_version=6 if ":" in ip_str else 4,
+            classification="public",
+            is_public=True,
+            reverse_dns=hostname[:255] if hostname else "",
+            first_seen_at=now,
+            last_seen_at=now,
+        )
+        db.add(di)
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            return
+        # Optional non-blocking GeoIP enrichment when enabled
+        if settings.netspectre_enable_external_intel:
+            try:
+                from app.services.geoip import enrich_ip_intel
+                info = enrich_ip_intel(ip_str)
+                if info and info.get("latitude") is not None and info.get("longitude") is not None:
+                    di.latitude = info["latitude"]
+                    di.longitude = info["longitude"]
+                    di.city = info.get("city", "")
+                    di.region = info.get("region", "")
+                    di.country_code = info.get("country_code", "")
+                    di.country_name = info.get("country_name", "")
+                    di.organization = info.get("organization", "")
+                    di.asn = info.get("asn", "")
+                    di.geo_source = info.get("geo_source", "")
+                    db.commit()
+            except Exception:
+                db.rollback()
     else:
-        res = _probe_http(target.endpoint, target.timeout_seconds, target.expected_status or 200)
+        existing.last_seen_at = now
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
 
+
+def _execute_probe_raw(target_type: str, endpoint: str, timeout_s: int, expected_status: int) -> dict[str, Any]:
+    if target_type == "dns":
+        return _probe_dns(endpoint, timeout_s)
+    if target_type == "tcp":
+        return _probe_tcp(endpoint, timeout_s)
+    return _probe_http(endpoint, timeout_s, expected_status or 200)
+
+
+def run_single_probe(db: Session, target: CloudMonitorTarget) -> CloudProbeResult:
+    res = _execute_probe_raw(target.target_type, target.endpoint, target.timeout_seconds, target.expected_status or 200)
     now = utcnow()
     row = CloudProbeResult(
         target_id=target.id,
@@ -199,6 +262,10 @@ def run_single_probe(db: Session, target: CloudMonitorTarget) -> CloudProbeResul
     db.add(row)
     db.commit()
     db.refresh(row)
+
+    if res.get("resolved_ip"):
+        host_hint = urlparse(target.endpoint).hostname if "://" in target.endpoint else target.endpoint.split(":")[0]
+        _register_public_probe_ip(db, res["resolved_ip"], hostname=host_hint or "")
     return row
 
 
@@ -212,24 +279,65 @@ def run_cloud_monitor_cycle(
     t0 = time.perf_counter()
     now = utcnow()
     targets = db.execute(select(CloudMonitorTarget).where(CloudMonitorTarget.enabled.is_(True))).scalars().all()
-    executed = 0
-    errors = 0
-    last_err = ""
+    due: list[CloudMonitorTarget] = []
     for tg in targets:
         if not force and tg.last_checked_at:
             last_dt = tg.last_checked_at if tg.last_checked_at.tzinfo else tg.last_checked_at.replace(tzinfo=timezone.utc)
             if (now - last_dt).total_seconds() < max(tg.interval_seconds or 60, 15):
                 continue
-        try:
-            r = run_single_probe(db, tg)
+        due.append(tg)
+
+    executed = 0
+    errors = 0
+    last_err = ""
+
+    # Execute due probes concurrently with bounded workers (max 6) so slow targets never stall the cycle!
+    if due:
+        specs = [(tg.id, tg.name, tg.target_type, tg.endpoint, tg.timeout_seconds, tg.expected_status or 200) for tg in due]
+        probe_results: dict[str, dict[str, Any]] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(specs))) as pool:
+            futs = {
+                pool.submit(_execute_probe_raw, sp[2], sp[3], sp[4], sp[5]): sp[0]
+                for sp in specs
+            }
+            for fut in concurrent.futures.as_completed(futs):
+                tid = futs[fut]
+                try:
+                    probe_results[tid] = fut.result()
+                except Exception as exc:
+                    probe_results[tid] = {"status": "down", "latency_ms": 0.0, "status_code": 0, "resolved_ip": "", "error": str(exc)[:180]}
+
+        ts_now = utcnow()
+        for tg in due:
+            res = probe_results.get(tg.id)
+            if not res:
+                continue
+            row = CloudProbeResult(
+                target_id=tg.id,
+                status=res["status"],
+                latency_ms=res["latency_ms"],
+                status_code=res["status_code"],
+                resolved_ip=res["resolved_ip"],
+                error=res["error"],
+                checked_at=ts_now,
+            )
+            tg.last_status = res["status"]
+            tg.last_latency_ms = res["latency_ms"]
+            tg.last_error = res["error"]
+            tg.last_checked_at = ts_now
+            db.add(row)
             executed += 1
-            if r.status == "down":
+            if res["status"] == "down":
                 errors += 1
-                last_err = r.error
-        except Exception as exc:
-            errors += 1
-            last_err = str(exc)[:180]
-            logger.warning("Probe error on %s: %s", tg.name, exc)
+                last_err = res["error"]
+        db.commit()
+
+        # Register newly resolved public IPs safely for Geographic Intelligence
+        for tg in due:
+            res = probe_results.get(tg.id)
+            if res and res.get("resolved_ip"):
+                host_hint = urlparse(tg.endpoint).hostname if "://" in tg.endpoint else tg.endpoint.split(":")[0]
+                _register_public_probe_ip(db, res["resolved_ip"], hostname=host_hint or "")
 
     dur_ms = round((time.perf_counter() - t0) * 1000, 1)
     hb = db.execute(select(CloudWorkerHeartbeat).where(CloudWorkerHeartbeat.worker_name == worker_name)).scalar_one_or_none()

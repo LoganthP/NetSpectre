@@ -55,6 +55,11 @@ async def lifespan(_app: FastAPI):
                     res = await run_in_threadpool(_cycle_sync)
                     if res.get("targets_checked", 0) > 0:
                         logger.info("Cloud monitor cycle: checked=%d errors=%d %.1fms", res["targets_checked"], res["errors"], res["duration_ms"])
+                        try:
+                            from app.services.hub import hub
+                            await hub.emit("cloud.probe.completed", res, provenance="live")
+                        except Exception:
+                            pass
                 except Exception as exc:
                     logger.warning("Embedded cloud monitor cycle error: %s", exc)
                 try:

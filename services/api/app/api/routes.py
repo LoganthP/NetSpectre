@@ -906,7 +906,68 @@ def get_atlas_paths(protocol: str = "", app_filter: str = "", db: Session = Depe
                 "count": info["total"],
                 "apps": apps_list[:4],
                 "protocols": sorted(info["protocols"]),
+                "source": "native_host",
             })
+
+    # Merge real resolved public IPs from CloudProbeResult (Render-native cloud monitoring!)
+    try:
+        from app.models import CloudMonitorTarget, CloudProbeResult
+        cloud_probes = db.execute(
+            select(CloudProbeResult)
+            .where(CloudProbeResult.resolved_ip != "")
+            .order_by(desc(CloudProbeResult.checked_at))
+            .limit(200)
+        ).scalars().all()
+        target_map = {t.id: t for t in db.execute(select(CloudMonitorTarget)).scalars().all()}
+        existing_ips = {m["ip"] for m in markers}
+        existing_path_ips = {p["ip"] for p in paths}
+        cloud_by_ip: dict[str, dict[str, Any]] = {}
+        for cp in cloud_probes:
+            rip = (cp.resolved_ip or "").strip()
+            if rip not in located_map:
+                continue
+            tg = target_map.get(cp.target_id)
+            ce = cloud_by_ip.setdefault(rip, {"targets": set(), "protocols": set(), "count": 0, "up": False, "latency_ms": cp.latency_ms})
+            if tg:
+                ce["targets"].add(tg.name)
+                ce["protocols"].add(tg.target_type.upper())
+            ce["count"] += 1
+            if cp.status == "up":
+                ce["up"] = True
+        for rip, ce in cloud_by_ip.items():
+            di = located_map[rip]
+            if rip not in existing_ips:
+                markers.append({
+                    "ip": rip,
+                    "latitude": di.latitude,
+                    "longitude": di.longitude,
+                    "city": di.city or "",
+                    "region": di.region or "",
+                    "country_code": di.country_code or "",
+                    "country_name": di.country_name or "",
+                    "organization": di.organization or "",
+                    "asn": di.asn or "",
+                    "geo_source": di.geo_source or "",
+                    "apps": sorted(ce["targets"])[:6],
+                    "protocols": sorted(ce["protocols"]),
+                    "active_connections": 1 if ce["up"] else 0,
+                    "total_observations": ce["count"],
+                    "source": "cloud_probe",
+                    "probe_latency_ms": ce["latency_ms"],
+                })
+            if host_loc and rip not in existing_path_ips:
+                paths.append({
+                    "from": [host_loc["longitude"], host_loc["latitude"]],
+                    "to": [di.longitude, di.latitude],
+                    "ip": rip,
+                    "active": ce["up"],
+                    "count": ce["count"],
+                    "apps": sorted(ce["targets"])[:4],
+                    "protocols": sorted(ce["protocols"]),
+                    "source": "cloud_probe",
+                })
+    except Exception:
+        pass
 
     return {
         "provider": pstat,

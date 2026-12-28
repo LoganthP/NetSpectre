@@ -70,6 +70,7 @@ function LiveSocketBridge() {
               lastInvalidateAt = now;
               qc.invalidateQueries({ queryKey: ['overview'] });
               qc.invalidateQueries({ queryKey: ['overview-mini'] });
+              qc.invalidateQueries({ queryKey: ['cloud-health'] });
             }
           }
         } catch {

@@ -276,11 +276,37 @@ def _get_process_memory_mb() -> float | None:
         return None
 
 
-def get_cloud_overview(db: Session, ws_clients: int = 0) -> dict[str, Any]:
-    ensure_default_targets(db)
-    now = utcnow()
+def _evaluate_target_freshness(t: CloudMonitorTarget, now: datetime) -> dict[str, Any]:
+    """Compute honest per-target freshness using configured interval_seconds and last_checked_at."""
+    interval_s = max(int(t.interval_seconds or 60), 15)
+    stale_after_s = max(interval_s * 3, 180)
+    if not t.last_checked_at:
+        return {
+            "effective_status": "unknown",
+            "is_fresh": False,
+            "age_seconds": None,
+            "stale_after_seconds": stale_after_s,
+        }
+    ldt = t.last_checked_at if t.last_checked_at.tzinfo else t.last_checked_at.replace(tzinfo=timezone.utc)
+    age_s = round(max((now - ldt).total_seconds(), 0.0), 1)
+    if t.enabled and age_s > stale_after_s:
+        return {
+            "effective_status": "stale",
+            "is_fresh": False,
+            "age_seconds": age_s,
+            "stale_after_seconds": stale_after_s,
+        }
+    return {
+        "effective_status": t.last_status or "unknown",
+        "is_fresh": age_s <= stale_after_s,
+        "age_seconds": age_s,
+        "stale_after_seconds": stale_after_s,
+    }
 
-    # Check real PostgreSQL latency
+
+def evaluate_cloud_health(db: Session, ws_clients: int = 0) -> dict[str, Any]:
+    """Authoritative cloud-native health status (never depends on Windows native agent enrollment)."""
+    now = utcnow()
     t_db = time.perf_counter()
     db_ok = False
     db_err = ""
@@ -291,6 +317,107 @@ def get_cloud_overview(db: Session, ws_clients: int = 0) -> dict[str, Any]:
         db_err = str(exc)[:120]
     db_ms = round((time.perf_counter() - t_db) * 1000, 1)
 
+    targets: list[CloudMonitorTarget] = []
+    hbs: list[CloudWorkerHeartbeat] = []
+    if db_ok:
+        try:
+            ensure_default_targets(db)
+            targets = db.execute(select(CloudMonitorTarget)).scalars().all()
+            hbs = db.execute(select(CloudWorkerHeartbeat).order_by(desc(CloudWorkerHeartbeat.last_heartbeat_at))).scalars().all()
+        except Exception as exc:
+            db_ok = False
+            db_err = str(exc)[:120]
+
+    latest_hb = hbs[0] if hbs else None
+    worker_age_s = None
+    worker_mode = "unstarted"
+    worker_status = "offline"
+    if latest_hb and latest_hb.last_heartbeat_at:
+        ldt = latest_hb.last_heartbeat_at if latest_hb.last_heartbeat_at.tzinfo else latest_hb.last_heartbeat_at.replace(tzinfo=timezone.utc)
+        worker_age_s = round(max((now - ldt).total_seconds(), 0.0), 1)
+        worker_mode = latest_hb.mode
+        worker_status = "online" if worker_age_s <= 180 else "delayed"
+
+    enabled_targets = [t for t in targets if t.enabled]
+    fresh_count = 0
+    up_fresh_count = 0
+    stale_count = 0
+    down_fresh_count = 0
+    degraded_fresh_count = 0
+    for t in enabled_targets:
+        fr = _evaluate_target_freshness(t, now)
+        eff = fr["effective_status"]
+        if fr["is_fresh"]:
+            fresh_count += 1
+            if eff == "up":
+                up_fresh_count += 1
+            elif eff == "degraded":
+                degraded_fresh_count += 1
+            elif eff == "down":
+                down_fresh_count += 1
+        elif eff == "stale":
+            stale_count += 1
+
+    # Authoritative 3-state cloud status: live | degraded | (offline is client-side unreachable)
+    # Optional AI provider being unavailable NEVER marks the platform degraded or offline.
+    issues: list[str] = []
+    if not db_ok:
+        issues.append(f"PostgreSQL unavailable ({db_err or 'connection error'})")
+    if worker_status != "online":
+        issues.append(
+            f"Worker heartbeat stale ({int(worker_age_s)}s ago)"
+            if worker_age_s is not None
+            else "Worker heartbeat not received yet"
+        )
+    if enabled_targets and fresh_count == 0:
+        issues.append(f"All {len(enabled_targets)} enabled target(s) are stale or unchecked")
+    elif stale_count > 0:
+        issues.append(f"{stale_count} target(s) have stale probe observations")
+
+    # Degraded if DB down, worker not online, or every enabled target is stale/down
+    if not db_ok or worker_status != "online" or (enabled_targets and fresh_count == 0):
+        global_status = "degraded"
+    elif enabled_targets and (up_fresh_count == 0 and (down_fresh_count > 0 or degraded_fresh_count > 0)):
+        global_status = "degraded"
+    else:
+        global_status = "live"
+
+    ai_configured = bool(settings.netspectre_ollama_enabled and settings.netspectre_ollama_url)
+    return {
+        "status": global_status,
+        "architecture": "render_cloud_native",
+        "requires_windows_agent": False,
+        "checked_at": now.isoformat(),
+        "issues": issues,
+        "summary_reason": "; ".join(issues) if issues else "All core cloud services healthy",
+        "components": {
+            "api": {"status": "online"},
+            "database": {"status": "online" if db_ok else "offline", "latency_ms": db_ms, "error": db_err},
+            "worker": {"status": worker_status, "mode": worker_mode, "heartbeat_age_seconds": worker_age_s},
+            "websocket": {"status": "online", "clients": ws_clients},
+            "ai_optional": {"status": "configured" if ai_configured else "unavailable", "required": False},
+        },
+        "targets": {
+            "total": len(targets),
+            "enabled": len(enabled_targets),
+            "fresh": fresh_count,
+            "online_fresh": up_fresh_count,
+            "degraded_fresh": degraded_fresh_count,
+            "down_fresh": down_fresh_count,
+            "stale": stale_count,
+        },
+    }
+
+
+def get_cloud_overview(db: Session, ws_clients: int = 0) -> dict[str, Any]:
+    ensure_default_targets(db)
+    now = utcnow()
+    health = evaluate_cloud_health(db, ws_clients=ws_clients)
+
+    db_ok = health["components"]["database"]["status"] == "online"
+    db_ms = health["components"]["database"]["latency_ms"]
+    db_err = health["components"]["database"]["error"]
+
     targets = db.execute(select(CloudMonitorTarget).order_by(CloudMonitorTarget.name)).scalars().all()
     recent_probes = db.execute(
         select(CloudProbeResult).order_by(desc(CloudProbeResult.checked_at)).limit(80)
@@ -298,19 +425,19 @@ def get_cloud_overview(db: Session, ws_clients: int = 0) -> dict[str, Any]:
 
     hbs = db.execute(select(CloudWorkerHeartbeat).order_by(desc(CloudWorkerHeartbeat.last_heartbeat_at))).scalars().all()
     latest_hb = hbs[0] if hbs else None
-    worker_status = "offline"
-    worker_mode = "unstarted"
-    worker_age_s = None
-    if latest_hb and latest_hb.last_heartbeat_at:
-        ldt = latest_hb.last_heartbeat_at if latest_hb.last_heartbeat_at.tzinfo else latest_hb.last_heartbeat_at.replace(tzinfo=timezone.utc)
-        worker_age_s = round((now - ldt).total_seconds(), 1)
-        worker_mode = latest_hb.mode
-        worker_status = "online" if worker_age_s <= 180 else "delayed"
+    worker_status = health["components"]["worker"]["status"]
+    worker_mode = health["components"]["worker"]["mode"]
+    worker_age_s = health["components"]["worker"]["heartbeat_age_seconds"]
 
     target_map = {t.id: t for t in targets}
-    online_t = sum(1 for t in targets if t.enabled and t.last_status == "up")
-    degraded_t = sum(1 for t in targets if t.enabled and t.last_status == "degraded")
-    down_t = sum(1 for t in targets if t.enabled and t.last_status == "down")
+    target_freshness = {t.id: _evaluate_target_freshness(t, now) for t in targets}
+
+    online_t = sum(1 for t in targets if t.enabled and target_freshness[t.id]["effective_status"] == "up")
+    degraded_t = sum(1 for t in targets if t.enabled and target_freshness[t.id]["effective_status"] == "degraded")
+    down_t = sum(1 for t in targets if t.enabled and target_freshness[t.id]["effective_status"] == "down")
+    stale_t = sum(1 for t in targets if t.enabled and target_freshness[t.id]["effective_status"] == "stale")
+    unknown_t = sum(1 for t in targets if t.enabled and target_freshness[t.id]["effective_status"] == "unknown")
+    fresh_t = sum(1 for t in targets if t.enabled and target_freshness[t.id]["is_fresh"])
     lat_vals = [p.latency_ms for p in recent_probes if p.latency_ms and p.latency_ms > 0]
     avg_lat = round(sum(lat_vals) / len(lat_vals), 1) if lat_vals else 0.0
     ok_probes = sum(1 for p in recent_probes if p.status == "up")
@@ -401,13 +528,17 @@ def get_cloud_overview(db: Session, ws_clients: int = 0) -> dict[str, Any]:
     return {
         "architecture": "render_cloud_native",
         "requires_windows_agent": False,
+        "cloud_health": health,
         "services": services,
         "summary": {
             "total_targets": len(targets),
             "enabled_targets": sum(1 for t in targets if t.enabled),
             "online_targets": online_t,
+            "fresh_targets": fresh_t,
             "degraded_targets": degraded_t,
             "down_targets": down_t,
+            "stale_targets": stale_t,
+            "unknown_targets": unknown_t,
             "avg_latency_ms": avg_lat,
             "success_rate_pct": success_rate,
             "total_probes_sampled": len(recent_probes),
@@ -431,6 +562,10 @@ def get_cloud_overview(db: Session, ws_clients: int = 0) -> dict[str, Any]:
                 "region_label": t.region_label,
                 "description": t.description,
                 "last_status": t.last_status,
+                "effective_status": target_freshness[t.id]["effective_status"],
+                "is_fresh": target_freshness[t.id]["is_fresh"],
+                "age_seconds": target_freshness[t.id]["age_seconds"],
+                "stale_after_seconds": target_freshness[t.id]["stale_after_seconds"],
                 "last_latency_ms": t.last_latency_ms,
                 "last_error": t.last_error,
                 "last_checked_at": t.last_checked_at.isoformat() if t.last_checked_at else None,

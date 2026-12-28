@@ -67,9 +67,22 @@ export function TopNav() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
-  const { data: ov } = useQuery({ queryKey: ['overview-mini'], queryFn: api.overview, refetchInterval: 5000 });
+  const { data: ov } = useQuery({ queryKey: ['overview-mini'], queryFn: api.overview, refetchInterval: 10000 });
+  const { data: cloudHealth, isError: cloudUnreachable } = useQuery({
+    queryKey: ['cloud-health'],
+    queryFn: api.cloudHealth,
+    refetchInterval: 10000,
+    retry: 1,
+  });
 
-  const status = ov?.agent_status || 'offline';
+  // Authoritative 3-state cloud status: live | degraded | offline (never tied to Windows agents!)
+  const rawCloudStatus = cloudUnreachable || !cloudHealth ? 'offline' : String(cloudHealth.status || 'degraded');
+  const cloudStatus: 'live' | 'degraded' | 'offline' =
+    rawCloudStatus === 'live' ? 'live' : rawCloudStatus === 'degraded' ? 'degraded' : 'offline';
+  const statusLabel = cloudStatus === 'live' ? 'Live' : cloudStatus === 'degraded' ? 'Degraded' : 'Offline';
+  const statusTitle = cloudUnreachable
+    ? 'Cloud Infrastructure Monitor: API unreachable'
+    : `Cloud Infrastructure Monitor: ${statusLabel} — ${cloudHealth?.summary_reason || 'Checking services'}`;
   const unread = ov?.metrics?.unread_alerts || 0;
 
   useEffect(() => {
@@ -186,17 +199,21 @@ export function TopNav() {
       <div className="flex items-center gap-1.5 shrink-0">
         <NavLink
           to="/agents"
-          title="Cloud Infrastructure Monitor"
+          title={statusTitle}
           className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cyan)]"
         >
           <span
-            className={`h-2 w-2 rounded-full ${status === 'online' ? 'ns-pulse' : ''}`}
+            className={`h-2 w-2 rounded-full ${cloudStatus === 'live' ? 'ns-pulse' : ''}`}
             style={{
               backgroundColor:
-                status === 'online' ? 'var(--accent-green)' : status === 'paused' ? 'var(--accent-amber)' : 'var(--accent-coral)',
+                cloudStatus === 'live'
+                  ? 'var(--accent-green)'
+                  : cloudStatus === 'degraded'
+                  ? 'var(--accent-amber)'
+                  : 'var(--accent-coral)',
             }}
           />
-          <span className="capitalize">{status === 'online' ? 'Live' : status}</span>
+          <span>{statusLabel}</span>
         </NavLink>
 
         <button

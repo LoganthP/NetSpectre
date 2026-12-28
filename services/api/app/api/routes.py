@@ -347,15 +347,23 @@ def get_overview(db: Session = Depends(get_db)):
         select(MonitoringSession).order_by(desc(MonitoringSession.started_at)).limit(5)
     ).scalars().all()
 
+    from app.services.cloud_monitor import evaluate_cloud_health
+    cloud_health = evaluate_cloud_health(db, ws_clients=len(hub._clients))
+
     primary_status = "offline"
     if online_agents:
         primary_status = _agent_live_status(online_agents[0])
     elif any(_agent_live_status(a) == "paused" for a in agents):
         primary_status = "paused"
+    else:
+        # Cloud-native default: reflect authoritative cloud health (never falsely offline!)
+        primary_status = "online" if cloud_health["status"] == "live" else cloud_health["status"]
 
     return {
-        "provenance": "live" if online_agents else ("historical" if total_conns > 0 else "unavailable"),
+        "provenance": "live" if (online_agents or cloud_health["status"] == "live") else ("historical" if total_conns > 0 else "unavailable"),
         "agent_status": primary_status,
+        "cloud_status": cloud_health["status"],
+        "cloud_health": cloud_health,
         "agent_count": len(agents),
         "online_agents": len(online_agents),
         "metrics": {
@@ -2209,6 +2217,12 @@ async def websocket_live(ws: WebSocket):
 
 
 # ─── Render-Native Cloud Infrastructure Monitor ──────────────────────────────
+
+@router.get("/cloud/health")
+def cloud_health_endpoint(db: Session = Depends(get_db)):
+    from app.services.cloud_monitor import evaluate_cloud_health
+    return evaluate_cloud_health(db, ws_clients=len(hub._clients))
+
 
 @router.get("/cloud/overview")
 def cloud_overview(db: Session = Depends(get_db)):

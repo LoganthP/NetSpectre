@@ -118,6 +118,7 @@ export const api = {
     req(`/preferences/${key}`, { method: 'PUT', body: JSON.stringify({ value }) }),
   diagnostics: () => req<any>('/diagnostics'),
   purgeAll: () => req<any>('/privacy/purge', { method: 'POST' }),
+  cloudHealth: () => req<any>('/cloud/health'),
   cloudOverview: () => req<any>('/cloud/overview'),
   cloudTargets: () => req<{ targets: any[] }>('/cloud/targets'),
   createCloudTarget: (body: any) => req<any>('/cloud/targets', { method: 'POST', body: JSON.stringify(body) }),

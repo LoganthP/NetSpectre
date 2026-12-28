@@ -24,7 +24,7 @@ function statusBadgeColor(status: string): string {
   if (status === 'online' || status === 'up' || status === 'available' || status === 'configured') {
     return 'text-[var(--accent-green)] bg-[var(--accent-green)]/12 border-[var(--accent-green)]/35';
   }
-  if (status === 'degraded' || status === 'delayed') {
+  if (status === 'degraded' || status === 'delayed' || status === 'stale') {
     return 'text-[var(--accent-amber)] bg-[var(--accent-amber)]/12 border-[var(--accent-amber)]/35';
   }
   if (status === 'unavailable' || status === 'unstarted') {
@@ -190,10 +190,11 @@ export function AgentsPage() {
       </div>
 
       {/* Summary KPI Strip */}
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] grid grid-cols-2 md:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)] font-mono-tech">
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] grid grid-cols-2 md:grid-cols-7 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)] font-mono-tech">
         {[
           { label: 'Authorized Targets', value: summary.total_targets ?? 0 },
-          { label: 'Online', value: summary.online_targets ?? 0 },
+          { label: 'Online (Fresh)', value: summary.online_targets ?? 0 },
+          { label: 'Stale / Unknown', value: (summary.stale_targets ?? 0) + (summary.unknown_targets ?? 0) },
           { label: 'Degraded / Down', value: (summary.degraded_targets ?? 0) + (summary.down_targets ?? 0) },
           { label: 'Avg Probe Latency', value: `${summary.avg_latency_ms ?? 0} ms` },
           { label: 'Success Rate', value: `${summary.success_rate_pct ?? 0}%` },
@@ -222,7 +223,9 @@ export function AgentsPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-[var(--text-primary)]">{t.name}</span>
                     <span className="font-mono-tech text-[9.5px] uppercase px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--accent-cyan)]">{t.target_type}</span>
-                    <span className={`font-mono-tech text-[9.5px] uppercase px-1.5 py-0.5 rounded border ${statusBadgeColor(t.last_status)}`}>{t.last_status}</span>
+                    <span className={`font-mono-tech text-[9.5px] uppercase px-1.5 py-0.5 rounded border ${statusBadgeColor(t.effective_status || t.last_status)}`}>
+                      {t.effective_status || t.last_status}
+                    </span>
                   </div>
                   <div className="font-mono-tech text-[10px] text-[var(--text-muted)] truncate mt-0.5">
                     {t.endpoint} · {t.region_label} · every {t.interval_seconds}s · {t.last_latency_ms ? `${t.last_latency_ms} ms` : 'pending'} · {relativeTime(t.last_checked_at)}

@@ -147,3 +147,23 @@ def test_full_enrollment_ingest_and_analytics_flow(client):
     assert r_inv.status_code == 200
     inv_id = r_inv.json()["id"]
     assert client.put(f"/api/v1/investigations/{inv_id}", json={"status": "investigating"}).status_code == 200
+
+
+def test_render_runtime_collector_persists_real_samples(client):
+    import os
+    from app.core.database import SessionLocal
+    from app.services.render_runtime import sample_runtime, collect_runtime, AGENT_ID
+    from app.models import Agent, TrafficSample
+    from sqlalchemy import select
+
+    process, connections, interfaces = collect_runtime()
+    assert process.pid == os.getpid()
+    assert all(c.pid == process.pid for c in connections)
+    assert all(i.rx_bytes >= 0 and i.tx_bytes >= 0 for i in interfaces)
+    with SessionLocal() as db:
+        first = sample_runtime(db)
+        second = sample_runtime(db)
+        assert second["sequence"] == first["sequence"] + 1
+        assert db.get(Agent, AGENT_ID).capabilities_json["source"] == "render_runtime"
+        if interfaces:
+            assert db.execute(select(TrafficSample).where(TrafficSample.agent_id == AGENT_ID)).scalars().first()

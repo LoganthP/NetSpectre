@@ -7,9 +7,8 @@ services:
     healthCheckPath: /ready
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: netspectre-db
-          property: connectionString
+        # Ephemeral on Render Free. Override with external PostgreSQL for persistence.
+        value: sqlite:////app/netspectre.db
       - key: NETSPECTRE_ADMIN_PASSWORD
         generateValue: true
       - key: NETSPECTRE_SECRET_KEY
@@ -30,10 +29,3 @@ services:
         value: ""
       - key: NETSPECTRE_RETENTION_DAYS
         value: "30"
-
-databases:
-  - name: netspectre-db
-    databaseName: netspectre
-    user: netspectre
-    plan: free
-    postgresMajorVersion: "16"

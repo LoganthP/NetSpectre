@@ -221,24 +221,6 @@ def _register_public_probe_ip(db: Session, raw_ip: str, hostname: str = "") -> N
         except Exception:
             db.rollback()
             return
-        # Optional non-blocking GeoIP enrichment when enabled
-        if settings.netspectre_enable_external_intel:
-            try:
-                from app.services.geoip import enrich_ip_intel
-                info = enrich_ip_intel(ip_str)
-                if info and info.get("latitude") is not None and info.get("longitude") is not None:
-                    di.latitude = info["latitude"]
-                    di.longitude = info["longitude"]
-                    di.city = info.get("city", "")
-                    di.region = info.get("region", "")
-                    di.country_code = info.get("country_code", "")
-                    di.country_name = info.get("country_name", "")
-                    di.organization = info.get("organization", "")
-                    di.asn = info.get("asn", "")
-                    di.geo_source = info.get("geo_source", "")
-                    db.commit()
-            except Exception:
-                db.rollback()
     else:
         existing.last_seen_at = now
         try:

@@ -148,8 +148,9 @@ def create_enrollment_code(body: CreateEnrollmentRequest, db: Session = Depends(
         "enrollment_code": raw,
         "label": body.label,
         "expires_at": ec.expires_at.isoformat(),
-        "command_windows": f".\\agent\\bin\\netspectre-agent.exe --server http://127.0.0.1:8083 --enroll-code {raw}",
-        "command_linux": f"./agent/bin/netspectre-agent-linux --server http://127.0.0.1:8083 --enroll-code {raw}",
+        "server_url": settings.netspectre_public_url.rstrip("/"),
+        "command_windows": f".\\scripts\\start-agent.ps1 -Server {settings.netspectre_public_url.rstrip('/')} -EnrollCode {raw}",
+        "command_linux": f"./agent/bin/netspectre-agent-linux --server {settings.netspectre_public_url.rstrip('/')} --enroll-code {raw}",
     }
 
 

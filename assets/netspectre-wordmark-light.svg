@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" fill="none">
+  <defs>
+    <linearGradient id="ns-gl" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A899D"/>
+      <stop offset="55%" stop-color="#2860D4"/>
+      <stop offset="100%" stop-color="#118A5B"/>
+    </linearGradient>
+  </defs>
+  <polygon points="32,4 56,18 56,46 32,60 8,46 8,18" stroke="url(#ns-gl)" stroke-width="2.5" fill="#F2F6FA"/>
+  <path d="M15 32 L26 24 L38 40 L49 32" stroke="url(#ns-gl)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="26" cy="24" r="3" fill="#0A899D"/>
+  <circle cx="38" cy="40" r="3" fill="#2860D4"/>
+  <circle cx="15" cy="32" r="2.4" fill="#118A5B"/>
+  <circle cx="49" cy="32" r="2.4" fill="#0A899D"/>
+  <text x="72" y="39" font-family="'Space Grotesk', 'Segoe UI', sans-serif" font-weight="700" font-size="28" letter-spacing="-0.03em" fill="#0E1A2A">Net<tspan fill="#0A899D">Spectre</tspan></text>
+  <text x="73" y="53" font-family="'JetBrains Mono', monospace" font-size="8.5" letter-spacing="0.16em" fill="#4B6078">NETWORK OBSERVATORY</text>
+</svg>

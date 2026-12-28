@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: netspectre
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /ready
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: netspectre-db
+          property: connectionString
+      - key: NETSPECTRE_SECRET_KEY
+        generateValue: true
+      - key: NETSPECTRE_ENV
+        value: production
+      - key: NETSPECTRE_SERVE_STATIC_DIR
+        value: /app/static
+      - key: NETSPECTRE_ENABLE_EXTERNAL_INTEL
+        value: "false"
+      - key: NETSPECTRE_GEOIP_PROVIDER
+        value: auto
+      - key: NETSPECTRE_GEOIP_MMDB_PATH
+        value: ""
+      - key: NETSPECTRE_OLLAMA_ENABLED
+        value: "false"
+      - key: NETSPECTRE_OLLAMA_URL
+        value: ""
+      - key: NETSPECTRE_RETENTION_DAYS
+        value: "30"
+      - key: NETSPECTRE_CORS_ORIGINS
+        value: https://netspectre.onrender.com
+      - key: NETSPECTRE_PUBLIC_URL
+        value: https://netspectre.onrender.com
+
+databases:
+  - name: netspectre-db
+    databaseName: netspectre
+    user: netspectre
+    plan: free
+    postgresMajorVersion: "16"

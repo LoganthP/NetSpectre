@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /welcome
+Allow: /help
+Sitemap: /sitemap.xml

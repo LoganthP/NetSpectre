@@ -1,0 +1,20 @@
+{
+  "console_errors": [],
+  "page_errors": [],
+  "failed_local": [],
+  "checks": {
+    "desktop": {
+      "has_version_2_1": true,
+      "has_hero_tagline": true,
+      "has_story": true,
+      "has_bento_caps": true,
+      "has_showcase": true,
+      "has_changelog": true,
+      "has_final_cta": true,
+      "webgl_canvas": 1
+    },
+    "showcase_switched_to_atlas": true,
+    "cta_navigates_to_root": true,
+    "mobile_no_horizontal_overflow": true
+  }
+}

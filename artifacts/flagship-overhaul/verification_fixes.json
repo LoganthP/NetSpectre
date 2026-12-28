@@ -1,0 +1,20 @@
+{
+  "console_errors": [],
+  "console_warnings": [],
+  "failed_external": [],
+  "checks": {
+    "atlas": {
+      "has_api_key_watermark": false,
+      "canvas_count": 1,
+      "has_openfreemap_attr": true
+    },
+    "time_machine": {
+      "has_snapshot_counter": true,
+      "has_delta": true,
+      "canvas_count": 3,
+      "has_throughput_chart": true,
+      "has_top_apps_chart": true,
+      "has_states_chart": true
+    }
+  }
+}

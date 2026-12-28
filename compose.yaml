@@ -1,0 +1,70 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-netspectre}
+      POSTGRES_USER: ${POSTGRES_USER:-netspectre}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-netspectre_local_dev_change_me}
+    volumes:
+      - netspectre_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-netspectre} -d ${POSTGRES_DB:-netspectre}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - netspectre_internal
+
+  api:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-netspectre}:${POSTGRES_PASSWORD:-netspectre_local_dev_change_me}@db:5432/${POSTGRES_DB:-netspectre}
+      NETSPECTRE_SECRET_KEY: ${NETSPECTRE_SECRET_KEY:-dev-local-only-change-in-env-32-chars-minimum}
+      NETSPECTRE_CORS_ORIGINS: ${NETSPECTRE_CORS_ORIGINS:-http://localhost:8083,http://127.0.0.1:8083}
+      NETSPECTRE_ENABLE_EXTERNAL_INTEL: ${NETSPECTRE_ENABLE_EXTERNAL_INTEL:-false}
+      NETSPECTRE_GEOIP_PROVIDER: ${NETSPECTRE_GEOIP_PROVIDER:-auto}
+      NETSPECTRE_GEOIP_MMDB_PATH: ${NETSPECTRE_GEOIP_MMDB_PATH:-}
+      NETSPECTRE_HOST_LAT: ${NETSPECTRE_HOST_LAT:-}
+      NETSPECTRE_HOST_LON: ${NETSPECTRE_HOST_LON:-}
+      NETSPECTRE_HOST_LOCATION_LABEL: ${NETSPECTRE_HOST_LOCATION_LABEL:-}
+      ABUSEIPDB_API_KEY: ${ABUSEIPDB_API_KEY:-}
+      VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
+      NETSPECTRE_OLLAMA_ENABLED: ${NETSPECTRE_OLLAMA_ENABLED:-false}
+      NETSPECTRE_OLLAMA_URL: ${NETSPECTRE_OLLAMA_URL:-http://host.docker.internal:11434}
+      NETSPECTRE_OLLAMA_DEFAULT_MODEL: ${NETSPECTRE_OLLAMA_DEFAULT_MODEL:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 8s
+      timeout: 5s
+      retries: 8
+    networks:
+      - netspectre_internal
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8083:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - netspectre_internal
+
+volumes:
+  netspectre_pgdata:
+
+networks:
+  netspectre_internal:
+    driver: bridge

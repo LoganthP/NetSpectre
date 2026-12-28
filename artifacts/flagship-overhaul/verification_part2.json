@@ -1,0 +1,20 @@
+{
+  "console_errors": [],
+  "page_errors": [],
+  "checks": {
+    "ai_auto_analysis": {
+      "app_clicked": "cloudflared.exe",
+      "url": "http://localhost:8083/ai-analyst",
+      "drawer_closed": true,
+      "prompt_auto_submitted": true,
+      "context_chip_visible": true,
+      "snippet": "NetSpectre\nOBSERVATORY\nOverview\nNetwork\nApplications\nIntelligence\nAnalytics\nMore\nLive\nLocal AI Analyst & Ollama Health Center\nLIVE\n\n3-tier routing: sub-50ms instant PostgreSQL lookups + bounded-context token streaming with Ollama. Zero cloud calls.\n\nRefresh Health\nENDPOINT\nhttp://host.docker.internal:11434\nOLLAMA VERSION\nv0.40.26\nLOADED MODEL\nllama3.2:latest\nLAST TTFT\n\u2014\nTHROUGHPUT\n\u2014\nllama3.2:latest (1.88 GB \u00b7 Q4_K_M) \u25cf LOADED\nWarm / Load\nUnload\nRun Benchmark\nctx=2048 \u00b7 max_tok=260 \u00b7 keep_alive=15m\nAnalyze application 'cloudflared.exe' using its recorded network observations. Summarize behavior"
+    },
+    "landing_welcome": {
+      "has_tagline": true,
+      "canvas_count": 1,
+      "navigates_to_observatory": true,
+      "final_url": "http://localhost:8083/"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "console_errors": [],
+  "page_errors": [],
+  "failed_local": [],
+  "checks": {
+    "network_3d": {
+      "is_3d_default": true,
+      "webgl_canvas": 1,
+      "has_2d_toggle": true,
+      "has_region_legend": true
+    },
+    "overview": {
+      "has_open_3d_cta": true,
+      "has_map_status_pill": true,
+      "canvas_count": 3
+    },
+    "atlas": {
+      "has_provider_bar": true,
+      "no_api_key_watermark": true,
+      "has_openfreemap": true
+    },
+    "investigations": {
+      "has_purpose_text": true,
+      "has_5_stages": true,
+      "has_next_steps": true
+    },
+    "fingerprints": {
+      "separates_baseline_and_conf": true,
+      "has_churn": false,
+      "has_insights": false,
+      "echarts_canvases": 0
+    },
+    "policies": {
+      "has_kpi_ribbon": true,
+      "has_disclaimer": true,
+      "has_templates_or_policies": true
+    }
+  }
+}

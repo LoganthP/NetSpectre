@@ -148,7 +148,7 @@ function EdgePulses({
   const pulsed = useMemo(
     () =>
       edges
-        .filter((e) => e.type !== 'owns' && (!activeSet || activeSet.has(e.id)))
+        .filter((e) => e.type === 'connection' && (!activeSet || activeSet.has(e.id)))
         .slice(0, 28),
     [edges, activeSet]
   );
@@ -303,7 +303,7 @@ function Scene({
           (a[1] + b[1]) * 0.5 + (e.type === 'owns' ? 0.6 : 1.3),
           (a[2] + b[2]) * 0.5,
         ];
-        const col = inFocus ? '#42e8a3' : e.type === 'owns' ? (isLight ? '#6483a3' : '#355675') : (isLight ? '#4f79c4' : '#4a70b5');
+        const col = e.type === 'probe' ? '#e5ab50' : inFocus ? '#42e8a3' : e.type === 'owns' ? (isLight ? '#6483a3' : '#355675') : (isLight ? '#4f79c4' : '#4a70b5');
         return (
           <QuadraticBezierLine
             key={e.id}
@@ -586,7 +586,7 @@ export function NetworkUniversePage({ onSwitchTo2D }: { onSwitchTo2D?: () => voi
           <ProvenanceBadge type={data?.provenance || 'unavailable'} />
           {data && (
             <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">
-              {data.nodes.length} nodes · {data.edges.length} edges
+              {data.nodes.length} nodes · {data.edges.length} edges · {data.edges.filter(e => e.type === 'probe').length} probe links
             </span>
           )}
           {selectedIds.size > 0 && (
@@ -632,7 +632,7 @@ export function NetworkUniversePage({ onSwitchTo2D }: { onSwitchTo2D?: () => voi
           <div ref={wrapRef} className="w-full h-full">
             {!data || data.nodes.length <= 1 ? (
               <div className="h-full flex items-center justify-center">
-                <EmptyState title="Awaiting live telemetry" description="Connect the host monitoring agent to explore your 3D network." />
+                <EmptyState title="Awaiting live telemetry" description="Waiting for actual runtime sockets or cloud probe observations." />
               </div>
             ) : !webglOk ? (
               <TopologyCanvas data={data} height="100%" />
@@ -775,7 +775,7 @@ export function NetworkUniversePage({ onSwitchTo2D }: { onSwitchTo2D?: () => voi
               <button onClick={startCase} className="w-full py-2 rounded-lg bg-[var(--accent-cyan)]/14 border border-[var(--accent-cyan)]/35 text-[var(--accent-cyan)] font-medium flex items-center justify-center gap-1.5">
                 <Briefcase className="h-3.5 w-3.5" /> Start Investigation
               </button>
-              {selectedNodes[0].type === 'application' && (
+              {selectedNodes[0].type === 'application' && selectedNodes[0].meta?.source !== 'cloud_probe' && (
                 <button onClick={() => nav(`/compare?a=${encodeURIComponent(selectedNodes[0].label)}`)} className="w-full py-2 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center gap-1.5 hover:bg-[var(--bg-surface)]">
                   <GitCompare className="h-3.5 w-3.5" /> Compare App
                 </button>

@@ -551,7 +551,7 @@ def get_topology(
     # Cloud probe relationships are measured observations, not live OS sockets.
     # Keep them separate from socket counts and only show current enabled targets.
     probe_count = 0
-    if settings.netspectre_cloud_mode and not protocol and (not app_filter or "cloud monitor probes".find(app_filter.lower()) >= 0):
+    if __import__("os").getenv("RENDER") == "true" and not protocol and (not app_filter or "cloud monitor probes".find(app_filter.lower()) >= 0):
         from app.models import CloudMonitorTarget, CloudProbeResult
         from app.services.cloud_monitor import _evaluate_target_freshness, to_utc_iso
         import ipaddress
